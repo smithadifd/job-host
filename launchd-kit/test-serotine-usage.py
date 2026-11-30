@@ -1273,7 +1273,7 @@ class ResolveUsageProviderTests(unittest.TestCase):
         # documents it, wrappers set it, an unrecognized value is a hard
         # error) — pin it, including the hyphen in `grok-build`.
         self.assertEqual(sorted(su._PROVIDER_ADAPTERS),
-                         ["codex", "gemini", "grok-build", "omp"])
+                         ["agy", "codex", "gemini", "grok-build", "omp"])
 
     def test_omp_provider_end_to_end(self):
         # Resolve the captured OMP stream from disk through the provider adapter.
@@ -1961,6 +1961,223 @@ class CodexStdoutWireShapeMessagePinTests(unittest.TestCase):
         message = str(su._codex_stdout_wire_shape_error())
         self.assertIn(".codex/sessions/**/*.jsonl", message)
         self.assertEqual(message, expected)
+
+
+class AgyUsageAdapterTests(unittest.TestCase):
+    """Antigravity CLI (`agy --output-format json -p=...`) usage adapter tests."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.brain_dir = os.path.join(self._tmp.name, "brain")
+        os.makedirs(self.brain_dir, exist_ok=True)
+
+    def _write_transcript(self, cid, events):
+        log_dir = os.path.join(
+            self.brain_dir, cid, ".system_generated", "logs")
+        os.makedirs(log_dir, exist_ok=True)
+        path = os.path.join(log_dir, "transcript.jsonl")
+        with open(path, "w", encoding="utf-8") as fh:
+            for ev in events:
+                fh.write(json.dumps(ev) + "\n")
+        return path
+
+    def _envelope(self, cid="conv-1", inp=12464, out=1708, thinking=1699,
+                  cache_read=0, **extra):
+        env = {
+            "conversation_id": cid,
+            "status": "SUCCESS",
+            "response": "VERDICT: APPROVE",
+            "duration_seconds": 13.48,
+            "num_turns": 1,
+            "usage": {
+                "input_tokens": inp,
+                "output_tokens": out,
+                "thinking_tokens": thinking,
+                "cache_read_tokens": cache_read,
+                "total_tokens": inp + out,
+            },
+        }
+        env.update(extra)
+        return json.dumps(env)
+
+    def test_matched_request_and_transcript_response_id(self):
+        self._write_transcript("conv-1", [
+            {"step_index": 0, "source": "USER_EXPLICIT", "content": "hi"},
+            {"step_index": 1, "source": "MODEL", "model": "gemini-4-neon-high",
+             "input_tokens": 12464, "output_tokens": 1708},
+        ])
+        entries = su.usage_from_agy_json(
+            self._envelope(cid="conv-1", inp=12464, out=1708, cache_read=7760),
+            request_model="gemini-4-neon-high",
+            brain_dir=self.brain_dir,
+        )
+        self.assertEqual(entries, [{
+            "gen_ai.provider.name": "google",
+            "gen_ai.request.model": "gemini-4-neon-high",
+            "gen_ai.response.model": "gemini-4-neon-high",
+            "gen_ai.usage.input_tokens": 12464,
+            "gen_ai.usage.output_tokens": 1708,
+            "serotine.usage.cache_read_tokens": 7760,
+        }])
+
+    def test_zero_cache_read_omitted_and_thinking_not_folded(self):
+        self._write_transcript("conv-2", [
+            {"step_index": 1, "source": "MODEL", "model": "gemini-4-neon-medium"},
+        ])
+        entries = su.usage_from_agy_json(
+            self._envelope(cid="conv-2", inp=500, out=120, thinking=100, cache_read=0),
+            request_model="gemini-4-neon-medium",
+            brain_dir=self.brain_dir,
+        )
+        self.assertEqual(len(entries), 1)
+        self.assertNotIn("serotine.usage.cache_read_tokens", entries[0])
+        self.assertEqual(entries[0]["gen_ai.usage.output_tokens"], 120)
+
+    def test_normalized_display_name_aliases(self):
+        cases = [
+            ("Gemini 4 Neon (High)", "gemini-4-neon-high"),
+            ("Gemini 4 Carbon (Medium)", "gemini-4-carbon-medium"),
+            ("Gemini 3.8 Flash (Low)", "gemini-3.8-flash-low"),
+            ("Orchestrator (Neon)", "gemini-pro-orchestrator-neon"),
+            ("Orchestrator (Carbon)", "gemini-pro-orchestrator"),
+        ]
+        for idx, (display, canonical) in enumerate(cases):
+            cid = f"conv-alias-{idx}"
+            self._write_transcript(cid, [
+                {"step_index": 1, "source": "MODEL", "model": display},
+            ])
+            entries = su.usage_from_agy_json(
+                self._envelope(cid=cid, inp=100, out=20),
+                request_model=canonical,
+                brain_dir=self.brain_dir,
+            )
+            self.assertEqual(len(entries), 1, display)
+            self.assertEqual(entries[0]["gen_ai.response.model"], canonical)
+            self.assertEqual(entries[0]["gen_ai.provider.name"], "google")
+
+    def test_distinct_served_model_preserves_drift_signal(self):
+        self._write_transcript("conv-drift", [
+            {"step_index": 1, "source": "MODEL", "model": "gemini-4-neon-medium"},
+        ])
+        entries = su.usage_from_agy_json(
+            self._envelope(cid="conv-drift"),
+            request_model="gemini-4-neon-high",
+            brain_dir=self.brain_dir,
+        )
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0]["gen_ai.request.model"], "gemini-4-neon-high")
+        self.assertEqual(entries[0]["gen_ai.response.model"], "gemini-4-neon-medium")
+
+    def test_missing_model_heartbeat_fallback_never_fabricates(self):
+        # Missing transcript on disk -> []
+        self.assertEqual(
+            su.usage_from_agy_json(
+                self._envelope(cid="no-such-conv"),
+                request_model="gemini-4-neon-high",
+                brain_dir=self.brain_dir,
+            ),
+            [],
+        )
+        # Transcript present but MODEL event has no model field -> []
+        self._write_transcript("conv-nomodel", [
+            {"step_index": 1, "source": "MODEL", "input_tokens": 100},
+        ])
+        self.assertEqual(
+            su.usage_from_agy_json(
+                self._envelope(cid="conv-nomodel"),
+                request_model="gemini-4-neon-high",
+                brain_dir=self.brain_dir,
+            ),
+            [],
+        )
+        # Missing request_model -> []
+        self._write_transcript("conv-noreq", [
+            {"step_index": 1, "source": "MODEL", "model": "gemini-4-neon-high"},
+        ])
+        self.assertEqual(
+            su.usage_from_agy_json(
+                self._envelope(cid="conv-noreq"),
+                request_model="",
+                brain_dir=self.brain_dir,
+            ),
+            [],
+        )
+
+    def test_multi_model_transcript_fails_closed_with_warning(self):
+        self._write_transcript("conv-multi", [
+            {"step_index": 1, "source": "MODEL", "model": "gemini-4-neon-high"},
+            {"step_index": 2, "source": "MODEL", "model": "gemini-3.8-flash-high"},
+        ])
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            entries = su.usage_from_agy_json(
+                self._envelope(cid="conv-multi"),
+                request_model="gemini-4-neon-high",
+                brain_dir=self.brain_dir,
+            )
+        self.assertEqual(entries, [])
+        self.assertTrue(any("multiple distinct models" in str(w.message) for w in caught))
+
+    def test_traversal_and_symlink_escape_conversation_id_refused(self):
+        outside = os.path.join(self._tmp.name, "outside")
+        log_dir = os.path.join(outside, ".system_generated", "logs")
+        os.makedirs(log_dir, exist_ok=True)
+        with open(os.path.join(log_dir, "transcript.jsonl"), "w", encoding="utf-8") as fh:
+            fh.write(json.dumps({"source": "MODEL", "model": "gemini-4-neon-high"}) + "\n")
+        self.assertEqual(
+            su.usage_from_agy_json(
+                self._envelope(cid="../outside"),
+                request_model="gemini-4-neon-high",
+                brain_dir=self.brain_dir,
+            ),
+            [],
+        )
+        link = os.path.join(self.brain_dir, "conv-link")
+        os.symlink(outside, link)
+        self.assertEqual(
+            su.usage_from_agy_json(
+                self._envelope(cid="conv-link"),
+                request_model="gemini-4-neon-high",
+                brain_dir=self.brain_dir,
+            ),
+            [],
+        )
+
+    def test_malformed_json_and_bad_counts_fail_closed(self):
+        self.assertEqual(su.usage_from_agy_json("{not json", "gemini-4-neon-high", self.brain_dir), [])
+        self.assertEqual(su.usage_from_agy_json("[]", "gemini-4-neon-high", self.brain_dir), [])
+        self.assertEqual(su.usage_from_agy_json("{}", "gemini-4-neon-high", self.brain_dir), [])
+        self._write_transcript("conv-bad", [
+            {"step_index": 1, "source": "MODEL", "model": "gemini-4-neon-high"},
+        ])
+        bad_bool = json.dumps({
+            "conversation_id": "conv-bad",
+            "usage": {"input_tokens": True, "output_tokens": 10},
+        })
+        self.assertEqual(su.usage_from_agy_json(bad_bool, "gemini-4-neon-high", self.brain_dir), [])
+        bad_neg = json.dumps({
+            "conversation_id": "conv-bad",
+            "usage": {"input_tokens": 10, "output_tokens": -1},
+        })
+        self.assertEqual(su.usage_from_agy_json(bad_neg, "gemini-4-neon-high", self.brain_dir), [])
+
+    def test_resolve_usage_agy_provider_end_to_end(self):
+        self._write_transcript("conv-e2e", [
+            {"step_index": 1, "source": "MODEL", "model": "gemini-4-neon-high"},
+        ])
+        inp_path = os.path.join(self._tmp.name, "agy.json")
+        with open(inp_path, "w", encoding="utf-8") as fh:
+            fh.write(self._envelope(cid="conv-e2e", inp=2000, out=300, cache_read=500))
+        with scrubbed_env(SEROTINE_USAGE_PROVIDER="agy",
+                          SEROTINE_USAGE_INPUT=inp_path,
+                          SEROTINE_USAGE_REQUEST_MODEL="gemini-4-neon-high",
+                          SEROTINE_USAGE_AGY_BRAIN_DIR=self.brain_dir):
+            entries = su.resolve_usage()
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0]["gen_ai.provider.name"], "google")
+        self.assertEqual(entries[0]["gen_ai.response.model"], "gemini-4-neon-high")
+        self.assertEqual(entries[0]["serotine.usage.cache_read_tokens"], 500)
 
 
 if __name__ == "__main__":
