@@ -173,7 +173,7 @@
 #                                       `claude -p --session-id`.
 #     SEROTINE_USAGE_PROVIDER           opt-in, non-Claude jobs only:
 #                                       explicit provider selection;
-#                                       codex|gemini|omp|grok-build selects the matching
+#                                       agy|codex|gemini|omp|grok-build selects the matching
 #                                       provider usage adapter in
 #                                       serotine_usage.py. PRECEDENCE: when set, this path
 #                                       OWNS usage resolution for the run — it is checked

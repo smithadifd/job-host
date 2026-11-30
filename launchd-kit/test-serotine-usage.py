@@ -2021,6 +2021,97 @@ class AgyUsageAdapterTests(unittest.TestCase):
             "serotine.usage.cache_read_tokens": 7760,
         }])
 
+    def test_non_model_event_cannot_override_served_model(self):
+        self._write_transcript("conv-source", [
+            {"source": "USER_EXPLICIT", "model": "gemini-4-carbon-medium"},
+            {"source": "MODEL", "model": "gemini-4-neon-high"},
+        ])
+        entries = su.usage_from_agy_json(
+            self._envelope(cid="conv-source"),
+            request_model="gemini-4-neon-high",
+            brain_dir=self.brain_dir,
+        )
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0]["gen_ai.response.model"], "gemini-4-neon-high")
+
+    def test_malformed_cache_read_counts_fail_closed(self):
+        for cache_read in (-1, True, "100"):
+            with self.subTest(cache_read=cache_read):
+                self.assertEqual(
+                    su.usage_from_agy_json(
+                        self._envelope(cache_read=cache_read, model="gemini-4-neon-high"),
+                        request_model="gemini-4-neon-high",
+                        brain_dir=self.brain_dir,
+                    ),
+                    [],
+                )
+
+    def test_separator_ids_refused_before_containment_check(self):
+        from unittest import mock
+
+        for cid in ("nested/conv", "nested\\conv"):
+            with self.subTest(cid=cid):
+                path = self._write_transcript(cid, [
+                    {"source": "MODEL", "model": "gemini-4-neon-high"},
+                ])
+                # Both files are inside brain_dir: containment would allow them.
+                self.assertEqual(
+                    os.path.commonpath([os.path.realpath(self.brain_dir),
+                                        os.path.realpath(path)]),
+                    os.path.realpath(self.brain_dir),
+                )
+                with mock.patch.object(su.os.path, "commonpath",
+                                       wraps=os.path.commonpath) as containment:
+                    self.assertEqual(
+                        su.usage_from_agy_json(
+                            self._envelope(cid=cid),
+                            request_model="gemini-4-neon-high",
+                            brain_dir=self.brain_dir,
+                        ),
+                        [],
+                    )
+                    containment.assert_not_called()
+
+    def test_none_request_model_fails_closed(self):
+        self.assertEqual(
+            su.usage_from_agy_json(
+                self._envelope(model="gemini-4-neon-high"),
+                request_model=None,
+                brain_dir=self.brain_dir,
+            ),
+            [],
+        )
+
+    def test_invalid_utf8_transcript_fails_closed(self):
+        path = self._write_transcript("conv-invalid-utf8", [
+            {"source": "MODEL", "model": "gemini-4-neon-high"},
+        ])
+        with open(path, "ab") as fh:
+            fh.write(b'{"source":"USER_EXPLICIT","content":"\xff"}\n')
+        self.assertEqual(
+            su.usage_from_agy_json(
+                self._envelope(cid="conv-invalid-utf8"),
+                request_model="gemini-4-neon-high",
+                brain_dir=self.brain_dir,
+            ),
+            [],
+        )
+
+    def test_transcript_cut_mid_character_fails_closed(self):
+        path = self._write_transcript("conv-cut-utf8", [
+            {"source": "MODEL", "model": "gemini-4-neon-high"},
+        ])
+        with open(path, "ab") as fh:
+            fh.write(b'{"source":"USER_EXPLICIT","content":"\xe2\x82')
+        self.assertEqual(
+            su.usage_from_agy_json(
+                self._envelope(cid="conv-cut-utf8"),
+                request_model="gemini-4-neon-high",
+                brain_dir=self.brain_dir,
+            ),
+            [],
+        )
+
     def test_zero_cache_read_omitted_and_thinking_not_folded(self):
         self._write_transcript("conv-2", [
             {"step_index": 1, "source": "MODEL", "model": "gemini-4-neon-medium"},

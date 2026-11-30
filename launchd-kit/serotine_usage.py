@@ -1347,7 +1347,7 @@ def _read_agy_transcript_model(conversation_id, brain_dir=None):
                 norm = _normalize_agy_model_id(ev.get("model"))
                 if norm:
                     models.add(norm)
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         return None, False
 
     if len(models) > 1:
@@ -1640,7 +1640,7 @@ def _parse_id_list(raw):
 def resolve_usage():
     """Pick a usage array from the environment.
 
-    Precedence: SEROTINE_USAGE_PROVIDER (codex|gemini|omp|grok-build, the
+    Precedence: SEROTINE_USAGE_PROVIDER (agy|codex|gemini|omp|grok-build, the
     provider-adapter opt-in) wins over the explicit Claude-shape
     SEROTINE_USAGE_JSON/FILE path, which wins over the window fallback. skip
     runs and an explicit disable yield no usage regardless of which path would
