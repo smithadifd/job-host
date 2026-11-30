@@ -26,7 +26,7 @@ launchd-kit/lib/chain.sh	23fcf8df7dec696f0838913fca60b90bac5bfcbf
 launchd-kit/lib/notify.sh	ee938e201accdf127b35ad7101563a2a1f970a61
 launchd-kit/lib/telemetry.sh	2fe1002ab69db14707a8c777f39da1f414129143
 launchd-kit/op-resolve.py	7113ba5831ccdb31add0fbe9652f82dde93d623d
-launchd-kit/serotine_usage.py	6bfa95bd1abd429bce1afb0914a8bf2245484f0d
+launchd-kit/serotine_usage.py	a969353b012f539283c1d39e3dbe121dd6ee00af
 launchd-kit/telemetry/fixtures/invalid/bad-run-id-pattern.jsonl	71dac9a887973587da57919ac7059aba0c9cd9e3
 launchd-kit/telemetry/fixtures/invalid/bad-status-enum.jsonl	d248ae5c342cf5351d2081be92437320321f536a
 launchd-kit/telemetry/fixtures/invalid/bad-timestamp.jsonl	48fa2fd8857a41b35f1ea4682d70ea7fd2a58e26
@@ -57,7 +57,7 @@ launchd-kit/test-discord-notify.sh	53f67751276ec0c7a705e9f5684b92c2a4bc1c90
 launchd-kit/test-install-op-resolve.py	92e379bc7f602e2b2357d2704a5f443fbc6a54ad
 launchd-kit/test-op-resolve.py	a4a725095d0b258769e6afc442dc42e308c6c4e5
 launchd-kit/test-serotine-trace.py	77f9791e2a4ee142885b1c3ee7440946b35dd994
-launchd-kit/test-serotine-usage.py	493f6a0d4a28b9b478c45859193b4d3625b1769c
+launchd-kit/test-serotine-usage.py	bcb6e8575e5def190bb5ccc42b8eada9682fa246
 launchd-kit/test_discord_notify_dry_run.py	bd3e348e50cd900a3a6ce9cb137ea2155edf2dc5
 launchd-kit/testdata/codex-exec-stdout-turn-completed.jsonl	61abd990a96ea32bab0511694362fbe148d94336
 launchd-kit/testdata/grok-build-output-format-json-run.json	4962c621a34f13b12f295c3eedeaa2da167fb5d6
