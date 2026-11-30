@@ -9,10 +9,10 @@ JSON quoting/escaping is correct by construction, and (b) resolve the optional
 order — see resolve_usage):
 
   provider   opt-in, non-Claude jobs.
-             SEROTINE_USAGE_PROVIDER=codex|gemini|omp|
-             grok-build selects a provider adapter (usage_from_codex_exec_json
-             / usage_from_gemini_json / usage_from_omp_json /
-             usage_from_grok_build_json, below); SEROTINE_USAGE_INPUT names the
+             SEROTINE_USAGE_PROVIDER=agy|codex|gemini|omp|
+             grok-build selects a provider adapter (usage_from_agy_json /
+             usage_from_codex_exec_json / usage_from_gemini_json /
+             usage_from_omp_json / usage_from_grok_build_json, below); SEROTINE_USAGE_INPUT names the
              file holding that provider's raw output; SEROTINE_USAGE_REQUEST_MODEL
              is the wrapper's own pinned canonical id (gen_ai.request.model —
              legitimate to supply directly, since it IS the pin). This path
@@ -140,6 +140,7 @@ import glob
 import json
 import math
 import os
+import re
 import sys
 import warnings
 from datetime import datetime
@@ -1249,7 +1250,180 @@ def usage_from_grok_build_json(raw, request_model=None):
     return entries
 
 
+# --- Antigravity CLI (`agy -p --output-format json`) -------------------------
+
+# Exact display-name aliases reported by `agy models` that do not follow the
+# regular "Gemini <version> <Family> (<Effort>)" pattern.
+_AGY_DISPLAY_ALIASES = {
+    "orchestrator (neon)": "gemini-pro-orchestrator-neon",
+    "orchestrator (carbon)": "gemini-pro-orchestrator",
+    "orchestrator (argon)": "gemini-pro-orchestrator-argon",
+}
+
+_AGY_DISPLAY_RE = re.compile(
+    r"^gemini\s+([0-9]+(?:\.[0-9]+)?)\s+([a-z0-9]+)\s*\(([a-z]+)\)$",
+    re.IGNORECASE,
+)
+
+
+def _normalize_agy_model_id(raw_model):
+    """Normalize an Antigravity served model string to its canonical CLI id.
+
+    Canonical ids (e.g. ``gemini-4-neon-high``, ``gemini-3.8-flash-medium``)
+    pass through stripped and lowercased. Known ``agy models`` display-name
+    variants (e.g. ``Gemini 4 Neon (High)`` -> ``gemini-4-neon-high``,
+    ``Orchestrator (Neon)`` -> ``gemini-pro-orchestrator-neon``) normalize to
+    the canonical id. Blank or non-string values return None.
+    """
+    if not _is_named_id(raw_model):
+        return None
+    cleaned = " ".join(raw_model.strip().split())
+    lowered = cleaned.lower()
+    if lowered in _AGY_DISPLAY_ALIASES:
+        return _AGY_DISPLAY_ALIASES[lowered]
+    m = _AGY_DISPLAY_RE.match(cleaned)
+    if m:
+        ver, family, effort = m.group(1), m.group(2).lower(), m.group(3).lower()
+        return "gemini-%s-%s-%s" % (ver, family, effort)
+    return lowered
+
+
+def _safe_agy_conversation_id(conversation_id):
+    """True when `conversation_id` is a safe single path segment (no traversal
+    or path separators) suitable for joining beneath `brain_dir`."""
+    if not _is_named_id(conversation_id):
+        return False
+    cid = conversation_id.strip()
+    if cid != conversation_id:
+        return False
+    if "\x00" in cid or "/" in cid or "\\" in cid or cid in (".", ".."):
+        return False
+    return os.path.basename(cid) == cid
+
+
+def _read_agy_transcript_model(conversation_id, brain_dir=None):
+    """Read the verified served model id from an Antigravity conversation
+    transcript (`<brain_dir>/<conversation_id>/.system_generated/logs/transcript.jsonl`).
+
+    Returns `(model_id, ambiguous)` where `model_id` is the single normalized
+    served model id or None, and `ambiguous` is True when multiple distinct
+    served models appeared in the same conversation (caller must fail closed).
+    """
+    if not _safe_agy_conversation_id(conversation_id):
+        return None, False
+    root = brain_dir
+    if root is None:
+        root = (os.environ.get("SEROTINE_USAGE_AGY_BRAIN_DIR")
+                or os.path.join(os.path.expanduser("~"),
+                                ".gemini", "antigravity-cli", "brain"))
+    if not root or not os.path.isdir(root):
+        return None, False
+    real_root = os.path.realpath(root)
+    transcript = os.path.join(
+        root, conversation_id, ".system_generated", "logs", "transcript.jsonl")
+    if not os.path.isfile(transcript):
+        return None, False
+    real_transcript = os.path.realpath(transcript)
+    if os.path.commonpath([real_root, real_transcript]) != real_root:
+        return None, False
+    if real_transcript == real_root:
+        return None, False
+
+    models = set()
+    try:
+        with open(real_transcript, encoding="utf-8") as fh:
+            for line in fh:
+                s = line.strip()
+                if not s:
+                    continue
+                try:
+                    ev = json.loads(s)
+                except json.JSONDecodeError:
+                    continue
+                if not isinstance(ev, dict):
+                    continue
+                if ev.get("source") and ev.get("source") != "MODEL":
+                    continue
+                norm = _normalize_agy_model_id(ev.get("model"))
+                if norm:
+                    models.add(norm)
+    except (OSError, UnicodeDecodeError):
+        return None, False
+
+    if len(models) > 1:
+        warnings.warn(
+            "agy transcript %s reported multiple distinct models (%s); "
+            "failing closed rather than mis-attributing cumulative tokens."
+            % (conversation_id, ", ".join(sorted(models))),
+            stacklevel=3)
+        return None, True
+    if not models:
+        return None, False
+    return next(iter(models)), False
+
+
+def usage_from_agy_json(raw, request_model=None, brain_dir=None):
+    """serotine.usage array from an `agy --output-format json -p=...` result
+    envelope plus its conversation transcript's echoed served model id.
+
+    Provenance contract (`standards/model-routing.md` § Model-id capture):
+      - `request_model` (`SEROTINE_USAGE_REQUEST_MODEL`) is the wrapper's own
+        pinned canonical id; missing/blank fails closed to `[]`.
+      - `gen_ai.response.model` comes ONLY from the verified served model
+        (envelope `model` if present, otherwise the conversation's
+        `transcript.jsonl` `MODEL` events). It is NEVER fabricated from
+        `request_model`: when the served model cannot be read or verified,
+        this adapter returns `[]` (heartbeat-only fallback) rather than
+        emitting unverified model fields.
+      - Token counts (`input_tokens`, `output_tokens`, optional
+        `cache_read_tokens`) are validated strictly via `_reported_count()`.
+        `thinking_tokens` is dropped (schema `additionalProperties: false`;
+        Antigravity already includes thinking in `output_tokens`).
+    """
+    if not _is_named_id(request_model):
+        return []
+    obj = _coerce_json_obj(raw)
+    if obj is None:
+        return []
+    usage = obj.get("usage")
+    if not isinstance(usage, dict):
+        return []
+
+    inp = _reported_count(usage.get("input_tokens"))
+    out = _reported_count(usage.get("output_tokens"))
+    if inp is None or out is None:
+        return []
+
+    raw_cache_read = usage.get("cache_read_tokens")
+    cache_read = 0
+    if raw_cache_read is not None:
+        cache_read = _reported_count(raw_cache_read)
+        if cache_read is None:
+            return []
+
+    served_model = _normalize_agy_model_id(obj.get("model"))
+    if served_model is None:
+        served_model, ambiguous = _read_agy_transcript_model(
+            obj.get("conversation_id"), brain_dir=brain_dir)
+        if ambiguous or served_model is None:
+            return []
+
+    req_norm = _normalize_agy_model_id(request_model) or request_model.strip()
+    candidate = {
+        "gen_ai.provider.name": provider_for(served_model),
+        "gen_ai.request.model": req_norm,
+        "gen_ai.response.model": served_model,
+        "gen_ai.usage.input_tokens": inp,
+        "gen_ai.usage.output_tokens": out,
+    }
+    if cache_read > 0:
+        candidate["serotine.usage.cache_read_tokens"] = cache_read
+    entry = _validate_usage_entry(candidate)
+    return [entry] if entry else []
+
+
 _PROVIDER_ADAPTERS = {
+    "agy": usage_from_agy_json,
     "codex": usage_from_codex_exec_json,
     "gemini": usage_from_gemini_json,
     "grok-build": usage_from_grok_build_json,
@@ -1466,7 +1640,7 @@ def _parse_id_list(raw):
 def resolve_usage():
     """Pick a usage array from the environment.
 
-    Precedence: SEROTINE_USAGE_PROVIDER (codex|gemini|omp|grok-build, the
+    Precedence: SEROTINE_USAGE_PROVIDER (agy|codex|gemini|omp|grok-build, the
     provider-adapter opt-in) wins over the explicit Claude-shape
     SEROTINE_USAGE_JSON/FILE path, which wins over the window fallback. skip
     runs and an explicit disable yield no usage regardless of which path would
