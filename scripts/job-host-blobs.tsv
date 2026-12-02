@@ -1,6 +1,6 @@
 # Source commit: d74803c9a85a43ee83d4278bb0e04292d952c788
 # path TAB immutable source git blob
-job-host/BOUNDARY.md	9209ab242d742f15970aa5df20d74807ee859f24
+job-host/BOUNDARY.md	20ecfc10bb24dd42e9974b98b1947a3664b06f99
 job-host/README.md	8e2454eba039a446d33491577701a01e09ac62e4
 job-host/host.sh	0ef52b30b971b456fb6ba7c8f256210a05302009
 job-host/jh_secrets.py	5914ce5cc8b450b1e1a9099898454b36f31174d9
@@ -21,12 +21,12 @@ launchd-kit/VERSION	d917d3e26adc9854b4569871e20111c38de2606f
 launchd-kit/discord-notify.md	2285f96d2b763d2ad09b6347749b6d0126ce77a2
 launchd-kit/discord-notify.sh	1742c198e46c82629df594fc6f4b92eed76931b1
 launchd-kit/install-op-resolve.sh	086def1176285867e8bfd9680aeb9006317fd800
-launchd-kit/lib.sh	101b655e86e8f3c7271f26149ca3509f8b214967
+launchd-kit/lib.sh	15b864ecaa3a91a0573740061ce6e2fc613d221b
 launchd-kit/lib/chain.sh	64e49a7313531a02d0db64f2cff2fea4d1fa49c8
 launchd-kit/lib/notify.sh	ee938e201accdf127b35ad7101563a2a1f970a61
 launchd-kit/lib/telemetry.sh	ddf2c2422603826ad4d8224660fc5d8e6ff4dbc1
 launchd-kit/op-resolve.py	7113ba5831ccdb31add0fbe9652f82dde93d623d
-launchd-kit/serotine_usage.py	a7df74fcf4bff52f704433c11cb7e8a8839b8024
+launchd-kit/serotine_usage.py	e81028509913843543059051a60c9cc12d1b6adb
 launchd-kit/telemetry/fixtures/invalid/bad-run-id-pattern.jsonl	71dac9a887973587da57919ac7059aba0c9cd9e3
 launchd-kit/telemetry/fixtures/invalid/bad-status-enum.jsonl	d248ae5c342cf5351d2081be92437320321f536a
 launchd-kit/telemetry/fixtures/invalid/bad-timestamp.jsonl	48fa2fd8857a41b35f1ea4682d70ea7fd2a58e26
@@ -57,7 +57,7 @@ launchd-kit/test-discord-notify.sh	53f67751276ec0c7a705e9f5684b92c2a4bc1c90
 launchd-kit/test-install-op-resolve.py	92e379bc7f602e2b2357d2704a5f443fbc6a54ad
 launchd-kit/test-op-resolve.py	a4a725095d0b258769e6afc442dc42e308c6c4e5
 launchd-kit/test-serotine-trace.py	77f9791e2a4ee142885b1c3ee7440946b35dd994
-launchd-kit/test-serotine-usage.py	90968fda9e0db6dab2975ba225bb9ba309a75319
+launchd-kit/test-serotine-usage.py	dc328b286537a493a78d11ac1a97a721cd7be21d
 launchd-kit/test_discord_notify_dry_run.py	bd3e348e50cd900a3a6ce9cb137ea2155edf2dc5
 launchd-kit/testdata/codex-exec-stdout-turn-completed.jsonl	61abd990a96ea32bab0511694362fbe148d94336
 launchd-kit/testdata/grok-build-output-format-json-run.json	4962c621a34f13b12f295c3eedeaa2da167fb5d6

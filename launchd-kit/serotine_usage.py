@@ -1296,7 +1296,7 @@ def _safe_agy_conversation_id(conversation_id):
     cid = conversation_id.strip()
     if cid != conversation_id:
         return False
-    if "\x00" in cid or "/" in cid or "\\" in cid or cid in (".", ".."):
+    if "\x00" in cid or "\\" in cid or cid in (".", ".."):
         return False
     return os.path.basename(cid) == cid
 
@@ -1465,7 +1465,7 @@ def _resolve_provider_usage(provider):
     try:
         with open(path, encoding="utf-8") as f:
             raw = f.read()
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         return []
     return adapter(raw, request_model=request_model)
 

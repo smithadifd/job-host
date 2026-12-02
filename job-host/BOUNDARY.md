@@ -17,19 +17,19 @@ again is inert. `tests/test_boundary.py` checks every function and line below.
 
 | source | function | line | destination | job-host counterpart | notes |
 |---|---|---|---|---|---|
-| `launchd-kit/lib.sh` | `_lk_run_exit_handlers` | 257 | job host | `_jh_run_exit_handlers` | The single EXIT dispatcher. |
-| `launchd-kit/lib.sh` | `lk_on_exit` | 266 | job host | `jh_on_exit` | Exit-handler registry. |
-| `launchd-kit/lib.sh` | `_lk_timeout` | 314 | job host | `jh_timeout` | Four-tier hard bound. |
-| `launchd-kit/lib.sh` | `_lk_have_cmd` | 428 | job host | `_jh_have_cmd` | Runnable-file check. |
-| `launchd-kit/lib.sh` | `launchd_kit_init` | 437 | job host | `jh_init` | Pins the environment and opens the log. |
-| `launchd-kit/lib.sh` | `lk_log` | 489 | job host | `jh_log` | |
-| `launchd-kit/lib.sh` | `_lk_parse_duration` | 501 | job host | `_jh_parse_duration` | Parses `LK_SLOT_GRACE`. |
-| `launchd-kit/lib.sh` | `lk_slot_guard` | 590 | job host | `jh_slot_guard` | Window guard. |
-| `launchd-kit/lib.sh` | `_lk_slot_claim_on_success` | 722 | job host | `_jh_slot_claim_on_success` | |
-| `launchd-kit/lib.sh` | `lk_single_lock` | 732 | job host | `jh_single_lock` | Lock. |
-| `launchd-kit/lib.sh` | `_lk_release_lock` | 747 | job host | `_jh_release_lock` | |
-| `launchd-kit/lib.sh` | `lk_require_cmd` | 765 | job host | `jh_require_cmd` | Missing-command check and red notification. |
-| `launchd-kit/lib.sh` | `lk_rotate_logs` | 806 | job host | `jh_rotate_logs` | |
+| `launchd-kit/lib.sh` | `_lk_run_exit_handlers` | 258 | job host | `_jh_run_exit_handlers` | The single EXIT dispatcher. |
+| `launchd-kit/lib.sh` | `lk_on_exit` | 267 | job host | `jh_on_exit` | Exit-handler registry. |
+| `launchd-kit/lib.sh` | `_lk_timeout` | 315 | job host | `jh_timeout` | Four-tier hard bound. |
+| `launchd-kit/lib.sh` | `_lk_have_cmd` | 429 | job host | `_jh_have_cmd` | Runnable-file check. |
+| `launchd-kit/lib.sh` | `launchd_kit_init` | 438 | job host | `jh_init` | Pins the environment and opens the log. |
+| `launchd-kit/lib.sh` | `lk_log` | 490 | job host | `jh_log` | |
+| `launchd-kit/lib.sh` | `_lk_parse_duration` | 502 | job host | `_jh_parse_duration` | Parses `LK_SLOT_GRACE`. |
+| `launchd-kit/lib.sh` | `lk_slot_guard` | 591 | job host | `jh_slot_guard` | Window guard. |
+| `launchd-kit/lib.sh` | `_lk_slot_claim_on_success` | 723 | job host | `_jh_slot_claim_on_success` | |
+| `launchd-kit/lib.sh` | `lk_single_lock` | 733 | job host | `jh_single_lock` | Lock. |
+| `launchd-kit/lib.sh` | `_lk_release_lock` | 748 | job host | `_jh_release_lock` | |
+| `launchd-kit/lib.sh` | `lk_require_cmd` | 766 | job host | `jh_require_cmd` | Missing-command check and red notification. |
+| `launchd-kit/lib.sh` | `lk_rotate_logs` | 807 | job host | `jh_rotate_logs` | |
 | `launchd-kit/lib/notify.sh` | `lk_notify` | 70 | notify integration | — | Posts through `discord-notify.sh`. |
 | `launchd-kit/lib/notify.sh` | `lk_notify_strict` | 123 | notify integration | — | Propagates delivery failure. |
 | `launchd-kit/lib/notify.sh` | `lk_enable_crash_alert` | 141 | notify integration | — | Registers the crash handler. |
