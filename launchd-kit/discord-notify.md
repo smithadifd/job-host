@@ -23,7 +23,7 @@ Reference points:
 The script resolves the webhook URL in this order, first hit wins:
 
 1. `DISCORD_WEBHOOK_URL`, if already exported.
-2. The channel's `webhook` in `notify.json`, the one fixed configuration file (the channel `--channel <name>` names, else the one `NOTIFY_CHANNEL` names, else `default`). See the [configuration location](README.md#env-var-contract). A file that breaks the schema, or a missing channel, exits `2`.
+2. The channel's `webhook` in `notify.json`, searched in `harness-core` first, then the old configuration folder for one release (the channel `--channel <name>` names, else the one `NOTIFY_CHANNEL` names, else `default`). See the [configuration locations](README.md#env-var-contract). A file that breaks the schema, or a missing channel, exits `2`.
 3. Only while `notify.json` is absent, for one release: `DISCORD_WEBHOOK_URL` read as data from the env file named by `WEBHOOK_ENV_FILE`, else the script's default env file under the caller's secrets directory, with a deprecation line on standard error. The file is never sourced.
 
 If none resolves, it prints `discord-notify: no DISCORD_WEBHOOK_URL configured` and exits non-zero. It never sends to a hard-coded fallback and never silently no-ops. Implementations in other runtimes follow the same order: an explicit argument first, then the environment, then a secrets file, then (services only) a per-user override stored by the app.

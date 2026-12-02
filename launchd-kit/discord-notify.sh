@@ -32,12 +32,11 @@
 #
 # Webhook resolution order (no configuration file is ever sourced):
 #   1. $DISCORD_WEBHOOK_URL if already exported
-#   2. channels.<name>.webhook in notify.json, the one fixed configuration file
-#      ($XDG_CONFIG_HOME/claude-toolkit/notify.json when XDG_CONFIG_HOME is
-#      absolute, else $HOME/.config/claude-toolkit/notify.json; schema in
-#      scripts/notify-sink.md). <name> is --channel, else $NOTIFY_CHANNEL,
-#      else "default"; the flag wins. An invalid file or a missing channel
-#      exits 2.
+#   2. channels.<name>.webhook in notify.json, in harness-core first, then
+#      claude-toolkit for one release, under $XDG_CONFIG_HOME when absolute,
+#      else $HOME/.config (schema in scripts/notify-sink.md).
+#      <name> is --channel, else $NOTIFY_CHANNEL, else "default"; the flag
+#      wins. An invalid file or a missing channel exits 2.
 #   3. Only while notify.json is absent, for one release: DISCORD_WEBHOOK_URL
 #      read as data from $WEBHOOK_ENV_FILE, default
 #      $HOME/.claude/secrets/dependabot-sweep.env, with a deprecation line on stderr.
@@ -164,16 +163,33 @@ fi
 
 # >>> notify-config. Keep this block byte-identical in notify-owner.sh,
 # discord-notify.sh and hands-on-digest-run.sh; a test compares the copies.
-# Configuration is read as data and never sourced or executed. The one fixed
-# file is notify.json in the toolkit configuration folder:
-# $XDG_CONFIG_HOME/claude-toolkit/ when XDG_CONFIG_HOME is an absolute path,
-# else $HOME/.config/claude-toolkit/ (the folder skills/_lib/overrides.py
-# resolves). The schema is in scripts/notify-sink.md.
+# Configuration is read as data and never sourced or executed. Look for
+# notify.json in harness-core first, then claude-toolkit for one release,
+# under $XDG_CONFIG_HOME when absolute, else $HOME/.config (the same lookup
+# as skills/_lib/overrides.py). The first present file decides, even if broken.
+# Shell checks walk to the nearest existing ancestor before allowing fallback.
+# Dangling ancestors refuse; lookup errors/ACL-only denials may look absent.
+# The schema is in scripts/notify-sink.md.
 _nc_config_path() {
-  local base="${XDG_CONFIG_HOME:-}"
+  local base="${XDG_CONFIG_HOME:-}" at
   if [[ "$base" != /* ]]; then
     base="$HOME/.config"
   fi
+  if [[ -e "$base/harness-core/notify.json" || -L "$base/harness-core/notify.json" ]]; then
+    printf '%s/harness-core/notify.json' "$base"
+    return 0
+  fi
+  at="$base/harness-core"
+  while [[ ! -e "$at" && ! -L "$at" ]]; do
+    case "$at" in
+      */*) at="${at%/*}"; [[ -n "$at" ]] || at=/ ;;
+      *) at=.; break ;;
+    esac
+  done
+  [[ -d "$at" && -x "$at" ]] || {
+    printf 'notify_config_invalid: invalid notify configuration directory %s: %s is not a searchable directory\n' "$base/harness-core" "$at" >&2
+    return 2
+  }
   printf '%s/claude-toolkit/notify.json' "$base"
 }
 
@@ -301,13 +317,17 @@ _nc_read_legacy() {
 
 # _nc_legacy_notice <program> <legacy file>: the one deprecation line.
 _nc_legacy_notice() {
-  printf '%s: deprecated: read %s as data; move this configuration to %s (schema: scripts/notify-sink.md)\n' \
-    "$1" "$2" "$(_nc_config_path)" >&2
+  local base="${XDG_CONFIG_HOME:-}"
+  if [[ "$base" != /* ]]; then
+    base="$HOME/.config"
+  fi
+  printf '%s: deprecated: read %s as data; move this configuration to %s/harness-core/notify.json (schema: scripts/notify-sink.md)\n' \
+    "$1" "$2" "$base" >&2
 }
 # <<< notify-config
 
 if [[ -z "${DISCORD_WEBHOOK_URL:-}" ]]; then
-  _dn_config="$(_nc_config_path)"
+  _dn_config="$(_nc_config_path)" || exit 2
   if [[ -e "$_dn_config" || -L "$_dn_config" ]]; then
     if ! _nc_read_channel "$_dn_config" "$CHANNEL"; then
       echo "discord-notify: notify_config_invalid: invalid notify configuration $_dn_config: $_NC_ERROR" >&2

@@ -1,8 +1,3 @@
 # path	sha256 of lowercased matched reference	reason
-launchd-kit/README.md	28d70ac3f1cd1f9200750c24596e79184090d0e9c7954b9697b584049ad22c74	verbatim upstream documentation and configuration examples, not executable leaf dependencies
-launchd-kit/README.md	c7fd0c05349df713e4582ec12352b3557a3d6c009b7b926119c4fc4aa6c26ec6	verbatim upstream documentation and configuration examples, not executable leaf dependencies
-launchd-kit/discord-notify.sh	0f029256a318d2ebbe51479b6aa82a7ebc7b79eeedacae8fa78d06c51a353513	portable optional notifier configuration namespace shared with the toolkit; this is configuration, not a toolkit checkout dependency
-launchd-kit/discord-notify.sh	5a77836b14d69a3b84c9263e76b7ceed5b28ffbdef530c2baa2fe7ca086a82e8	portable optional notifier configuration namespace shared with the toolkit; this is configuration, not a toolkit checkout dependency
-launchd-kit/discord-notify.sh	28d70ac3f1cd1f9200750c24596e79184090d0e9c7954b9697b584049ad22c74	portable optional notifier configuration namespace shared with the toolkit; this is configuration, not a toolkit checkout dependency
-launchd-kit/discord-notify.sh	c7fd0c05349df713e4582ec12352b3557a3d6c009b7b926119c4fc4aa6c26ec6	portable optional notifier configuration namespace shared with the toolkit; this is configuration, not a toolkit checkout dependency
+launchd-kit/README.md	3b9f55a0615f042e8401a01e97c2d83272d37dc783cb8869e2991a1257ecf4ea	optional notifier configuration namespace shared with the toolkit, not a checkout dependency
 launchd-kit/discord-notify.sh	93daa06e36d11106d59c9b9f45638977bcc138cea5c4cf17236f977a8e05eb32	portable optional notifier configuration namespace shared with the toolkit; this is configuration, not a toolkit checkout dependency
