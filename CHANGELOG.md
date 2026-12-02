@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 — 2026-12-02
 
 - Resolve notifier `notify.json` from `harness-core` first, with a
   `claude-toolkit` fallback for one release. A broken primary file or an
@@ -12,6 +12,11 @@
 - Keep the lock-contention test's winner running until every loser exits.
   A delayed contender can no longer outlast a fixed sleep and appear to
   violate mutual exclusion through a legitimate later acquisition.
+- Add an opt-in `agy` telemetry provider adapter, and harden its input
+  decoding so a non-UTF-8 provider file yields no usage row instead of
+  raising.
+
+Upgrade with `v0.2.0`.
 
 ## 0.1.2 — 2026-11-27
 

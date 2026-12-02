@@ -2,7 +2,7 @@
 
 Shared boilerplate for macOS **launchd** scheduled-run wrappers.
 
-Release **0.1.2**, carried by the job-host leaf.
+Release **0.2.0**, carried by the job-host leaf.
 
 ## Excluding-principal seats
 
