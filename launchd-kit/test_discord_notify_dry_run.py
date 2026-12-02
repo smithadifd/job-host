@@ -4,6 +4,7 @@ import os
 import shlex
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -281,3 +282,92 @@ def test_notify_config_broken_core_refuses(
     finally:
         if broken == "unreadable":
             core.chmod(0o600)
+
+
+@pytest.mark.parametrize("base_mode", ["absolute", "relative", "unset"])
+@pytest.mark.parametrize("broken", [
+    "no-access", "no-search", "plain-file", "dangling", "symlink-loop", "fifo", "socket",
+])
+def test_notify_config_broken_core_directory_refuses(
+    config_env: dict[str, str], base_mode: str, broken: str
+) -> None:
+    base = _config_base(config_env, base_mode)
+    old = _notify_config(base, "claude-toolkit")
+    directory = base / "harness-core"
+    if broken == "plain-file":
+        directory.write_text("not a directory\n", encoding="utf-8")
+        directory.chmod(0o700)
+    elif broken == "dangling":
+        directory.symlink_to(base / "missing-directory")
+    elif broken == "symlink-loop":
+        directory.symlink_to(directory)
+    elif broken == "fifo":
+        os.mkfifo(directory)
+    elif broken == "socket":
+        subprocess.run(
+            [sys.executable, "-c",
+             "import socket; s = socket.socket(socket.AF_UNIX); s.bind('harness-core')"],
+            cwd=base, check=True,
+        )
+    else:
+        _notify_config(base, "harness-core")
+        directory.chmod(0 if broken == "no-access" else 0o600)
+    try:
+        result = _run(DISCORD_SCRIPT, ["Broken directory"], config_env, "body")
+        assert result.returncode == 2, f"{broken} core directory must refuse, not use old config"
+        assert result.stdout == ""
+        assert result.stderr == (
+            "notify_config_invalid: invalid notify configuration directory "
+            f"{directory}: is not a searchable directory\n"
+        )
+        assert not Path(config_env["CURL_MARKER"]).exists(), "broken core directory posted"
+        marker = Path(config_env["JQ_MARKER"])
+        reads = marker.read_text().splitlines() if marker.exists() else []
+        assert str(old) not in reads, "old config was read after broken core directory"
+    finally:
+        if broken in ("no-access", "no-search"):
+            directory.chmod(0o700)
+
+
+def test_notify_config_empty_core_directory_falls_back(config_env: dict[str, str]) -> None:
+    base = Path(config_env["XDG_CONFIG_HOME"])
+    old = _notify_config(base, "claude-toolkit")
+    (base / "harness-core").mkdir()
+    result = _run(DISCORD_SCRIPT, ["Empty core"], config_env, "body")
+    assert result.returncode == 0, f"empty core must preserve file-level fallback: {result.stderr}"
+    assert result.stdout == "discord-notify: ok (204)\n"
+    assert result.stderr == ""
+    assert f"https://discord.invalid/{old.parent.name}" in Path(config_env["CURL_MARKER"]).read_text().splitlines()
+    assert str(old) in Path(config_env["JQ_MARKER"]).read_text().splitlines()
+
+
+def test_notify_config_core_lookup_error_refuses(config_env: dict[str, str]) -> None:
+    base = Path(config_env["XDG_CONFIG_HOME"])
+    old = _notify_config(base, "claude-toolkit")
+    base.chmod(0o600)
+    try:
+        result = _run(DISCORD_SCRIPT, ["Lookup error"], config_env, "body")
+        assert result.returncode == 2, "core lookup error must refuse, not use fallback"
+        assert result.stdout == ""
+        assert result.stderr == (
+            "notify_config_invalid: invalid notify configuration directory "
+            f"{base / 'harness-core'}: is not a searchable directory\n"
+        )
+        assert not Path(config_env["CURL_MARKER"]).exists(), "core lookup error posted"
+        marker = Path(config_env["JQ_MARKER"])
+        reads = marker.read_text().splitlines() if marker.exists() else []
+        assert str(old) not in reads, "old config was read after core lookup error"
+    finally:
+        base.chmod(0o700)
+
+
+def test_notify_config_legacy_notice_names_core(config_env: dict[str, str]) -> None:
+    legacy = Path(config_env["HOME"]) / "legacy.env"
+    legacy.write_text("DISCORD_WEBHOOK_URL=https://discord.invalid/legacy\n", encoding="utf-8")
+    config_env["WEBHOOK_ENV_FILE"] = str(legacy)
+    result = _run(DISCORD_SCRIPT, ["Legacy"], config_env, "body")
+    assert result.returncode == 0, result.stderr
+    assert result.stderr == (
+        f"discord-notify: deprecated: read {legacy} as data; move this configuration to "
+        f"{config_env['XDG_CONFIG_HOME']}/harness-core/notify.json (schema: scripts/notify-sink.md)\n"
+    ), "legacy notice must name the new harness-core location"

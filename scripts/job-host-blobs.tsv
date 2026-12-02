@@ -16,10 +16,10 @@ job-host/tests/test_parity.py	93e95cd1f150beae8970046fe45f820e3e26ea6c
 job-host/tests/test_secret_resolution.py	7e99dc529c265a3bf53af861358b1081cb668757
 job-host/tests/test_split_integrations.py	e3d5e29498ed61be1a438948f420acbdf1c89790
 job-host/tests/test_timeout.py	b4dc1ec3e40fa83e88c59c081a35f50d6d425758
-launchd-kit/README.md	99c21717a2a516a5843ad4a3fbc51bc2db1320f2
+launchd-kit/README.md	ec243f6e3b9c26e830974d6cf9cbab4bcdf9caf2
 launchd-kit/VERSION	d917d3e26adc9854b4569871e20111c38de2606f
-launchd-kit/discord-notify.md	2285f96d2b763d2ad09b6347749b6d0126ce77a2
-launchd-kit/discord-notify.sh	c2ababa86dbb549076ca230f7e6cfe8154c6c680
+launchd-kit/discord-notify.md	41ab8a62d3fa3b4f569481911e67e745cb6d5b22
+launchd-kit/discord-notify.sh	4f6847454a67330341962cda26cfd852f1e2b86f
 launchd-kit/install-op-resolve.sh	086def1176285867e8bfd9680aeb9006317fd800
 launchd-kit/lib.sh	15b864ecaa3a91a0573740061ce6e2fc613d221b
 launchd-kit/lib/chain.sh	64e49a7313531a02d0db64f2cff2fea4d1fa49c8
@@ -58,7 +58,7 @@ launchd-kit/test-install-op-resolve.py	92e379bc7f602e2b2357d2704a5f443fbc6a54ad
 launchd-kit/test-op-resolve.py	a4a725095d0b258769e6afc442dc42e308c6c4e5
 launchd-kit/test-serotine-trace.py	77f9791e2a4ee142885b1c3ee7440946b35dd994
 launchd-kit/test-serotine-usage.py	dc328b286537a493a78d11ac1a97a721cd7be21d
-launchd-kit/test_discord_notify_dry_run.py	bcd8cba963b16fbf543603ff987a497c4da6a574
+launchd-kit/test_discord_notify_dry_run.py	1fa78e4b37df4385094bca8537b0112256b35681
 launchd-kit/testdata/codex-exec-stdout-turn-completed.jsonl	61abd990a96ea32bab0511694362fbe148d94336
 launchd-kit/testdata/grok-build-output-format-json-run.json	4962c621a34f13b12f295c3eedeaa2da167fb5d6
 launchd-kit/testdata/omp-mode-json-bucket-grok-build.jsonl	76225f00377ab8b43e61a29d98105960364d7f77

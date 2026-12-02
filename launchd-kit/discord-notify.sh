@@ -167,11 +167,33 @@ fi
 # notify.json in harness-core first, then claude-toolkit for one release,
 # under $XDG_CONFIG_HOME when absolute, else $HOME/.config (the same lookup
 # as skills/_lib/overrides.py). The first present file decides, even if broken.
+# Python 3 distinguishes an absent primary path from filesystem lookup errors.
 # The schema is in scripts/notify-sink.md.
 _nc_config_path() {
   local base="${XDG_CONFIG_HOME:-}"
   if [[ "$base" != /* ]]; then
     base="$HOME/.config"
+  fi
+  if ! python3 -B -I -c '
+import os
+import stat
+import sys
+
+path = sys.argv[1]
+try:
+    os.lstat(path)
+except FileNotFoundError:
+    sys.exit(0)
+except OSError:
+    sys.exit(2)
+try:
+    searchable = stat.S_ISDIR(os.stat(path).st_mode) and os.access(path, os.X_OK)
+except OSError:
+    sys.exit(2)
+sys.exit(0 if searchable else 2)
+' "$base/harness-core"; then
+    printf 'notify_config_invalid: invalid notify configuration directory %s: is not a searchable directory\n' "$base/harness-core" >&2
+    return 2
   fi
   if [[ -e "$base/harness-core/notify.json" || -L "$base/harness-core/notify.json" ]]; then
     printf '%s/harness-core/notify.json' "$base"
@@ -304,8 +326,12 @@ _nc_read_legacy() {
 
 # _nc_legacy_notice <program> <legacy file>: the one deprecation line.
 _nc_legacy_notice() {
-  printf '%s: deprecated: read %s as data; move this configuration to %s (schema: scripts/notify-sink.md)\n' \
-    "$1" "$2" "$(_nc_config_path)" >&2
+  local base="${XDG_CONFIG_HOME:-}"
+  if [[ "$base" != /* ]]; then
+    base="$HOME/.config"
+  fi
+  printf '%s: deprecated: read %s as data; move this configuration to %s/harness-core/notify.json (schema: scripts/notify-sink.md)\n' \
+    "$1" "$2" "$base" >&2
 }
 # <<< notify-config
 
