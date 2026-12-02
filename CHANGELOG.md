@@ -5,6 +5,7 @@
 - Resolve notifier `notify.json` from `harness-core` first, with a
   `claude-toolkit` fallback for one release. A broken primary file or an
   unusable primary directory still refuses instead of using the old copy.
+  Use shell-only ancestor checks, without requiring Python for notifications.
 - Replace checkout-specific documentation and comment references with install
   roots, configuration variables and direct explanations. Runtime defaults
   and executable code are unchanged.

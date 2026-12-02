@@ -167,39 +167,30 @@ fi
 # notify.json in harness-core first, then claude-toolkit for one release,
 # under $XDG_CONFIG_HOME when absolute, else $HOME/.config (the same lookup
 # as skills/_lib/overrides.py). The first present file decides, even if broken.
-# Python 3 distinguishes an absent primary path from filesystem lookup errors.
+# Shell checks walk to the nearest existing ancestor before allowing fallback.
+# Dangling ancestors refuse; lookup errors/ACL-only denials may look absent.
 # The schema is in scripts/notify-sink.md.
 _nc_config_path() {
-  local base="${XDG_CONFIG_HOME:-}"
+  local base="${XDG_CONFIG_HOME:-}" at
   if [[ "$base" != /* ]]; then
     base="$HOME/.config"
   fi
-  if ! python3 -B -I -c '
-import os
-import stat
-import sys
-
-path = sys.argv[1]
-try:
-    os.lstat(path)
-except FileNotFoundError:
-    sys.exit(0)
-except OSError:
-    sys.exit(2)
-try:
-    searchable = stat.S_ISDIR(os.stat(path).st_mode) and os.access(path, os.X_OK)
-except OSError:
-    sys.exit(2)
-sys.exit(0 if searchable else 2)
-' "$base/harness-core"; then
-    printf 'notify_config_invalid: invalid notify configuration directory %s: is not a searchable directory\n' "$base/harness-core" >&2
-    return 2
-  fi
   if [[ -e "$base/harness-core/notify.json" || -L "$base/harness-core/notify.json" ]]; then
     printf '%s/harness-core/notify.json' "$base"
-  else
-    printf '%s/claude-toolkit/notify.json' "$base"
+    return 0
   fi
+  at="$base/harness-core"
+  while [[ ! -e "$at" && ! -L "$at" ]]; do
+    case "$at" in
+      */*) at="${at%/*}"; [[ -n "$at" ]] || at=/ ;;
+      *) at=.; break ;;
+    esac
+  done
+  [[ -d "$at" && -x "$at" ]] || {
+    printf 'notify_config_invalid: invalid notify configuration directory %s: %s is not a searchable directory\n' "$base/harness-core" "$at" >&2
+    return 2
+  }
+  printf '%s/claude-toolkit/notify.json' "$base"
 }
 
 # jq validates the whole file, every channel included, then prints one record
@@ -336,7 +327,7 @@ _nc_legacy_notice() {
 # <<< notify-config
 
 if [[ -z "${DISCORD_WEBHOOK_URL:-}" ]]; then
-  _dn_config="$(_nc_config_path)"
+  _dn_config="$(_nc_config_path)" || exit 2
   if [[ -e "$_dn_config" || -L "$_dn_config" ]]; then
     if ! _nc_read_channel "$_dn_config" "$CHANNEL"; then
       echo "discord-notify: notify_config_invalid: invalid notify configuration $_dn_config: $_NC_ERROR" >&2
