@@ -164,6 +164,7 @@
 #     SEROTINE_USAGE_FALLBACK_DISABLE=1   skip the session-JSONL usage fallback
 #                                       (set for known non-LLM heartbeat jobs).
 #     SEROTINE_USAGE_PROJECTS_DIR         session-JSONL root; see serotine_usage.py.
+#     SEROTINE_USAGE_AGY_BRAIN_DIR        Antigravity brain root (<brain>/<conv>/.system_generated/logs/transcript.jsonl); see serotine_usage.py.
 #     SEROTINE_USAGE_SESSION_ID           scope the usage scan to ONE session's transcript
 #                                       (<projects>/*/<session-id>.jsonl) so a concurrent
 #                                       session can't bleed its models/tokens into this job's

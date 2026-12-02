@@ -2211,6 +2211,9 @@ class AgyUsageAdapterTests(unittest.TestCase):
         self.assertTrue(any("multiple distinct models" in str(w.message) for w in caught))
 
     def test_traversal_and_symlink_escape_conversation_id_refused(self):
+        for bad_cid in ("", "   ", " lead", "trail ", ".", "..", "a/b", "/a", "a/", "a\\b", "a\x00b"):
+            self.assertFalse(su._safe_agy_conversation_id(bad_cid), bad_cid)
+        self.assertTrue(su._safe_agy_conversation_id("conv-ok-123"))
         outside = os.path.join(self._tmp.name, "outside")
         log_dir = os.path.join(outside, ".system_generated", "logs")
         os.makedirs(log_dir, exist_ok=True)
@@ -2269,6 +2272,24 @@ class AgyUsageAdapterTests(unittest.TestCase):
         self.assertEqual(entries[0]["gen_ai.provider.name"], "google")
         self.assertEqual(entries[0]["gen_ai.response.model"], "gemini-4-neon-high")
         self.assertEqual(entries[0]["serotine.usage.cache_read_tokens"], 500)
+
+    def test_resolve_usage_invalid_utf8_input_file_fails_closed(self):
+        inp_path = os.path.join(self._tmp.name, "agy-bad-utf8.json")
+        with open(inp_path, "wb") as fh:
+            fh.write(b'{"conversation_id":"conv-x","usage":{"input_tokens":1,"output_tokens":1},"tail":"\xff\xfe"}')
+        with scrubbed_env(SEROTINE_USAGE_PROVIDER="agy",
+                          SEROTINE_USAGE_INPUT=inp_path,
+                          SEROTINE_USAGE_REQUEST_MODEL="gemini-4-neon-high",
+                          SEROTINE_USAGE_AGY_BRAIN_DIR=self.brain_dir):
+            self.assertEqual(su.resolve_usage(), [])
+        cut_path = os.path.join(self._tmp.name, "agy-cut-utf8.json")
+        with open(cut_path, "wb") as fh:
+            fh.write(b'{"conversation_id":"conv-x","tail":"\xe2\x82')
+        with scrubbed_env(SEROTINE_USAGE_PROVIDER="agy",
+                          SEROTINE_USAGE_INPUT=cut_path,
+                          SEROTINE_USAGE_REQUEST_MODEL="gemini-4-neon-high",
+                          SEROTINE_USAGE_AGY_BRAIN_DIR=self.brain_dir):
+            self.assertEqual(su.resolve_usage(), [])
 
 
 if __name__ == "__main__":
