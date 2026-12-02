@@ -32,12 +32,11 @@
 #
 # Webhook resolution order (no configuration file is ever sourced):
 #   1. $DISCORD_WEBHOOK_URL if already exported
-#   2. channels.<name>.webhook in notify.json, the one fixed configuration file
-#      ($XDG_CONFIG_HOME/claude-toolkit/notify.json when XDG_CONFIG_HOME is
-#      absolute, else $HOME/.config/claude-toolkit/notify.json; schema in
-#      scripts/notify-sink.md). <name> is --channel, else $NOTIFY_CHANNEL,
-#      else "default"; the flag wins. An invalid file or a missing channel
-#      exits 2.
+#   2. channels.<name>.webhook in notify.json, in harness-core first, then
+#      claude-toolkit for one release, under $XDG_CONFIG_HOME when absolute,
+#      else $HOME/.config (schema in scripts/notify-sink.md).
+#      <name> is --channel, else $NOTIFY_CHANNEL, else "default"; the flag
+#      wins. An invalid file or a missing channel exits 2.
 #   3. Only while notify.json is absent, for one release: DISCORD_WEBHOOK_URL
 #      read as data from $WEBHOOK_ENV_FILE, default
 #      $HOME/.claude/secrets/dependabot-sweep.env, with a deprecation line on stderr.
@@ -164,17 +163,21 @@ fi
 
 # >>> notify-config. Keep this block byte-identical in notify-owner.sh,
 # discord-notify.sh and hands-on-digest-run.sh; a test compares the copies.
-# Configuration is read as data and never sourced or executed. The one fixed
-# file is notify.json in the toolkit configuration folder:
-# $XDG_CONFIG_HOME/claude-toolkit/ when XDG_CONFIG_HOME is an absolute path,
-# else $HOME/.config/claude-toolkit/ (the folder skills/_lib/overrides.py
-# resolves). The schema is in scripts/notify-sink.md.
+# Configuration is read as data and never sourced or executed. Look for
+# notify.json in harness-core first, then claude-toolkit for one release,
+# under $XDG_CONFIG_HOME when absolute, else $HOME/.config (the same lookup
+# as skills/_lib/overrides.py). The first present file decides, even if broken.
+# The schema is in scripts/notify-sink.md.
 _nc_config_path() {
   local base="${XDG_CONFIG_HOME:-}"
   if [[ "$base" != /* ]]; then
     base="$HOME/.config"
   fi
-  printf '%s/claude-toolkit/notify.json' "$base"
+  if [[ -e "$base/harness-core/notify.json" || -L "$base/harness-core/notify.json" ]]; then
+    printf '%s/harness-core/notify.json' "$base"
+  else
+    printf '%s/claude-toolkit/notify.json' "$base"
+  fi
 }
 
 # jq validates the whole file, every channel included, then prints one record

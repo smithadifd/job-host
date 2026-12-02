@@ -162,3 +162,122 @@ def test_discord_notify_non_dry_values_reach_curl(
     assert not markers["secrets"].exists(), "non-dry run executed its legacy env file"
     assert not markers["op"].exists(), "literal test webhook unexpectedly called op"
     assert result.returncode != 0
+
+
+@pytest.fixture
+def config_env(
+    safe_env: tuple[dict[str, str], dict[str, Path]], tmp_path: Path
+) -> dict[str, str]:
+    env, markers = safe_env
+    env.update(
+        HOME=str(tmp_path / "home"),
+        WEBHOOK_ENV_FILE=str(tmp_path / "absent.env"),
+        NOTIFY_CHANNEL="default",
+        JQ_MARKER=str(tmp_path / "jq-called"),
+    )
+    Path(env["HOME"]).mkdir()
+    stubs = tmp_path / "bin"
+    _write_executable(
+        stubs / "curl",
+        '#!/usr/bin/env bash\nprintf "%s\\n" "$@" > "$CURL_MARKER"\nprintf 204\n',
+    )
+    jq = shutil.which("jq")
+    assert jq is not None, "notifier config tests require jq"
+    _write_executable(
+        stubs / "jq",
+        '#!/usr/bin/env bash\nprintf "%s\\n" "$@" >> "$JQ_MARKER"\n'
+        f'exec {shlex.quote(jq)} "$@"\n',
+    )
+    return env
+
+
+def _config_base(env: dict[str, str], mode: str) -> Path:
+    if mode == "absolute":
+        return Path(env["XDG_CONFIG_HOME"])
+    if mode == "relative":
+        env["XDG_CONFIG_HOME"] = "relative-config-must-not-be-used"
+    else:
+        env.pop("XDG_CONFIG_HOME")
+    return Path(env["HOME"]) / ".config"
+
+
+def _notify_config(base: Path, folder: str) -> Path:
+    path = base / folder / "notify.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        '{"channels":{"default":{"webhook":"https://discord.invalid/'
+        + folder
+        + '"}}}\n',
+        encoding="utf-8",
+    )
+    return path
+
+
+@pytest.mark.parametrize("base_mode", ["absolute", "relative", "unset"])
+@pytest.mark.parametrize("folders", [
+    ("harness-core",),
+    ("claude-toolkit",),
+    ("harness-core", "claude-toolkit"),
+])
+def test_notify_config_lookup(
+    config_env: dict[str, str], base_mode: str, folders: tuple[str, ...]
+) -> None:
+    base = _config_base(config_env, base_mode)
+    paths = [_notify_config(base, folder) for folder in folders]
+    result = _run(DISCORD_SCRIPT, ["Config lookup"], config_env, "body")
+    assert result.returncode == 0, f"config lookup refused: {result.stderr}"
+    assert result.stdout == "discord-notify: ok (204)\n"
+    assert result.stderr == ""
+    args = Path(config_env["CURL_MARKER"]).read_text().splitlines()
+    assert f"https://discord.invalid/{folders[0]}" in args, "wrong config selected"
+    reads = Path(config_env["JQ_MARKER"]).read_text().splitlines()
+    assert str(paths[0]) in reads, "selected config was not read"
+    if len(paths) == 2:
+        assert str(paths[1]) not in reads, "old config was read despite core config"
+
+
+@pytest.mark.parametrize("base_mode", ["absolute", "relative", "unset"])
+def test_notify_config_absent(config_env: dict[str, str], base_mode: str) -> None:
+    _config_base(config_env, base_mode)
+    result = _run(DISCORD_SCRIPT, ["No config"], config_env, "body")
+    assert result.returncode == 1, "absent config must exit 1"
+    assert result.stdout == ""
+    assert result.stderr == "discord-notify: no DISCORD_WEBHOOK_URL configured\n"
+    assert not Path(config_env["CURL_MARKER"]).exists(), "absent config posted"
+
+
+@pytest.mark.parametrize("broken", ["malformed", "unreadable", "directory", "dangling"])
+def test_notify_config_broken_core_refuses(
+    config_env: dict[str, str], broken: str
+) -> None:
+    base = Path(config_env["XDG_CONFIG_HOME"])
+    core = _notify_config(base, "harness-core")
+    old = _notify_config(base, "claude-toolkit")
+    reason = "is not a regular file"
+    if broken == "malformed":
+        core.write_text("{broken JSON\n", encoding="utf-8")
+        reason = "is not valid JSON"
+    elif broken == "unreadable":
+        core.chmod(0)
+        reason = "is not readable"
+    else:
+        core.unlink()
+        if broken == "directory":
+            core.mkdir()
+        else:
+            core.symlink_to(base / "missing.json")
+    try:
+        result = _run(DISCORD_SCRIPT, ["Broken config"], config_env, "body")
+        assert result.returncode == 2, f"{broken} core must refuse, not use old config"
+        assert result.stdout == ""
+        assert result.stderr == (
+            "discord-notify: notify_config_invalid: invalid notify configuration "
+            f"{core}: {reason}\n"
+        )
+        assert not Path(config_env["CURL_MARKER"]).exists(), "broken core posted"
+        marker = Path(config_env["JQ_MARKER"])
+        reads = marker.read_text().splitlines() if marker.exists() else []
+        assert str(old) not in reads, "old config was read after broken core"
+    finally:
+        if broken == "unreadable":
+            core.chmod(0o600)
