@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Add a standalone report-only harness retention inventory with explicit
+  provenance records, fail-closed holder evidence and metadata byte estimates.
+  No deletion, producer integration or scheduled job is included.
+
 ## 0.2.0 — 2026-12-02
 
 - Resolve notifier `notify.json` from `harness-core` first, with a
