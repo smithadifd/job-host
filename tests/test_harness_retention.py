@@ -287,6 +287,8 @@ def test_actual_distinct_process_holder_and_pid_reuse(tmp_path):
                                    'kernel-deleted', 'inotify', 'inotify-first', 'inotify-second',
                                    'inotify-directory', 'inotify-clear', 'inotify-handle',
                                    'inotify-malformed', 'inotify-incomplete', 'inotify-bad-handle',
+                                   'inotify-kernel-clear', 'inotify-kernel-held',
+                                   'inotify-kernel-double-space', 'inotify-kernel-tab',
                                    'unknown-reference', 'duplicate-ino', 'malformed-fdinfo'])
 def test_linux_evidence_metadata_boundary(tmp_path, holder):
     path, cfg, root = fixture(tmp_path)
@@ -321,6 +323,11 @@ def test_linux_evidence_metadata_boundary(tmp_path, holder):
         target = child if holder == 'fd-deleted-name' else child / 'data' if holder == 'fd' else Path('/unrelated')
         (task / 'fd' / '8').symlink_to(target)
         text = f'ino:\t{info.st_ino}\n' if holder == 'fd' else 'ino:\t0\n'
+        if holder.startswith('inotify-kernel-'):
+            assert info.st_ino not in (1, 1066) and child.stat().st_ino not in (1, 1066)
+            (task / 'fd' / '8').unlink()
+            (task / 'fd' / '8').symlink_to('anon_inode:inotify')
+            text = 'pos:\t0\nflags:\t02000000\nmnt_id:\t16\nino:\t1066\n'
         if holder == 'missing-ino':
             text = 'pos:\t0\n'
         if holder.startswith('inotify'):
@@ -334,6 +341,11 @@ def test_linux_evidence_metadata_boundary(tmp_path, holder):
                 watch = 'inotify wd:1 ino:not-hex sdev:1 mask:fff ignored_mask:0'
             if holder == 'inotify-incomplete':
                 watch = 'inotify wd:1 sdev:1 mask:fff ignored_mask:0'
+            if holder.startswith('inotify-kernel-'):
+                watch_ino = info.st_ino if holder == 'inotify-kernel-held' else 1
+                watch = f'inotify wd:1 ino:{watch_ino:x} sdev:1 mask:fff ignored_mask:0'
+                watch += {'inotify-kernel-double-space': '  ',
+                          'inotify-kernel-tab': '\t'}.get(holder, ' ')
             if holder == 'inotify-second':
                 text += 'inotify wd:2 ino:0 sdev:1 mask:fff ignored_mask:0\n'
             text += watch + '\n'
@@ -391,6 +403,9 @@ def test_linux_evidence_metadata_boundary(tmp_path, holder):
                 'inotify-clear': 'clear', 'inotify-malformed': 'holder-evidence-incomplete',
                 'inotify-incomplete': 'holder-evidence-incomplete',
                 'inotify-bad-handle': 'holder-evidence-incomplete',
+                'inotify-kernel-clear': 'clear',
+                'inotify-kernel-double-space': 'holder-evidence-incomplete',
+                'inotify-kernel-tab': 'holder-evidence-incomplete',
                 'unknown-reference': 'holder-evidence-incomplete',
                 'duplicate-ino': 'holder-evidence-incomplete',
                 'malformed-fdinfo': 'holder-evidence-incomplete'}.get(holder, 'live-holder')
@@ -399,6 +414,8 @@ def test_linux_evidence_metadata_boundary(tmp_path, holder):
     assert (row['class'] == 'proven-eligible') == (expected == 'clear'), (holder, row)
     if expected != 'clear':
         assert row['bytes'] is None, (holder, row)
+    elif holder == 'inotify-kernel-clear':
+        assert row['bytes'] == info.st_blocks * 512, (holder, row)
     assert evidence == expected, (holder, evidence)
 
 

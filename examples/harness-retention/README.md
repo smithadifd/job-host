@@ -116,7 +116,11 @@ Fdinfo supports unique scalar `pos`, `flags`, `mnt_id` and `ino` fields, with a
 required decimal `ino`, plus every repeated Linux `inotify` watch line. Watch
 fields are hexadecimal `wd`, `ino`, `sdev`, `mask`, `ignored_mask`, optionally
 followed by `fhandle-bytes`, `fhandle-type`, `f_handle` with a matching handle
-length. Each watch inode is checked, including directory watches; it is not the
+length. A no-fhandle line may end immediately after `ignored_mask` or with
+exactly one ASCII space before the newline, as emitted by the Linux kernel.
+Tabs, multiple trailing spaces and trailing spaces after a handle are not
+accepted; no whitespace normalization is applied.
+Each watch inode is checked, including directory watches; it is not the
 top-level anonymous-descriptor inode. Missing/malformed watch fields, duplicate
 scalar fields and other descriptor-specific representations (including
 unsupported watch types) make coverage incomplete, never clear.

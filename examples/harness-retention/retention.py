@@ -262,7 +262,7 @@ def holder_evidence(path, identities, record):
                                     r'inotify wd:[0-9a-f]+ ino:([0-9a-f]+) sdev:[0-9a-f]+'
                                     r' mask:[0-9a-f]+ ignored_mask:[0-9a-f]+'
                                     r'(?: fhandle-bytes:([0-9a-f]+) fhandle-type:[0-9a-f]+'
-                                    r' f_handle:([0-9a-f]+))?', line)
+                                    r' f_handle:([0-9a-f]+)| )?', line)
                                 if watch is None:
                                     incomplete = True
                                 elif watch[2] is not None and len(watch[3]) != int(watch[2], 16) * 2:

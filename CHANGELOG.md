@@ -9,6 +9,9 @@
   holder evidence; unknown or incomplete descriptor representations retain.
   Cover provenance, root revalidation and configuration refusal branches
   with isolated regression and mutation checks.
+- Accept Linux inotify no-fhandle watch records ending with the kernel's
+  single trailing ASCII space, while preserving the no-space and optional
+  file-handle forms; malformed or unsupported evidence still retains.
 
 ## 0.2.0 — 2026-12-02
 
