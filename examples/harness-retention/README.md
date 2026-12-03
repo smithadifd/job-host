@@ -106,9 +106,20 @@ there is no checkpoint or irreversible step to replay.
 Only conventional Linux kernel procfs has a complete-evidence path. Every visible
 process and every thread is inspected for cwd, root, executable, open descriptors
 (including directory descriptors), fdinfo inode references and mapped-file
-device/inode references from maps. Kernel references are read with `readlink`,
-not followed. These procfs records are OS metadata, not candidate file contents.
-Inode-only fdinfo comparisons are deliberately conservative across devices.
+device/inode references from maps. Literal reference paths are compared before
+interpreting a trailing ` (deleted)` kernel suffix, so a real name with that suffix
+still retains. Kernel references are read with `readlink`, not followed. These
+procfs records are OS metadata, not candidate file contents. Inode-only fdinfo
+comparisons are deliberately conservative across devices.
+
+Fdinfo supports unique scalar `pos`, `flags`, `mnt_id` and `ino` fields, with a
+required decimal `ino`, plus every repeated Linux `inotify` watch line. Watch
+fields are hexadecimal `wd`, `ino`, `sdev`, `mask`, `ignored_mask`, optionally
+followed by `fhandle-bytes`, `fhandle-type`, `f_handle` with a matching handle
+length. Each watch inode is checked, including directory watches; it is not the
+top-level anonymous-descriptor inode. Missing/malformed watch fields, duplicate
+scalar fields and other descriptor-specific representations (including
+unsupported watch types) make coverage incomplete, never clear.
 A matching creator PID **and** kernel start identity retains as `creator-live`;
 a reused PID/start mismatch alone does not prove the creator remains alive.
 Distinct holders retain independently of that mismatch.

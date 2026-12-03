@@ -281,10 +281,21 @@ def test_actual_distinct_process_holder_and_pid_reuse(tmp_path):
 
 
 @pytest.mark.parametrize('holder', ['clear', 'fd', 'cwd', 'maps', 'incomplete', 'creator', 'reuse',
-                                   'hidden-tasks', 'virtual-proc'])
+                                   'hidden-tasks', 'virtual-proc', 'missing-ino', 'non-proc',
+                                   'fd-churn', 'darwin-start', 'cwd-deleted-name',
+                                   'root-deleted-name', 'exe-deleted-name', 'fd-deleted-name',
+                                   'kernel-deleted', 'inotify', 'inotify-first', 'inotify-second',
+                                   'inotify-directory', 'inotify-clear', 'inotify-handle',
+                                   'inotify-malformed', 'inotify-incomplete', 'inotify-bad-handle',
+                                   'unknown-reference', 'duplicate-ino', 'malformed-fdinfo'])
 def test_linux_evidence_metadata_boundary(tmp_path, holder):
     path, cfg, root = fixture(tmp_path)
     child = root / 'owned-0'
+    if holder.endswith('-deleted-name'):
+        renamed = child.with_name(child.name + ' (deleted)')
+        child.rename(renamed)
+        child = renamed
+        cfg['ownership'][0]['name'] = child.name
     mod = module()
     procroot = tmp_path / 'proc'
     process = procroot / '123'
@@ -298,11 +309,43 @@ def test_linux_evidence_metadata_boundary(tmp_path, holder):
     (process / 'stat').write_text(metadata)
     (task / 'stat').write_text(metadata)
     for name in ('cwd', 'root', 'exe'):
-        (task / name).symlink_to(str(child) if holder == 'cwd' and name == 'cwd' else '/unrelated')
-    info = (child / 'data').stat()
-    if holder == 'fd':
-        (task / 'fd' / '8').symlink_to(child / 'data')
-        (task / 'fdinfo' / '8').write_text(f'ino:\t{info.st_ino}\n')
+        target = '/unrelated'
+        if (holder == 'cwd' and name == 'cwd') or holder == name + '-deleted-name':
+            target = str(child)
+        if holder == 'kernel-deleted' and name == 'cwd':
+            target = str(child) + ' (deleted)'
+        (task / name).symlink_to(target)
+    info = (child if holder == 'inotify-directory' else child / 'data').stat()
+    if holder in ('fd', 'fd-deleted-name', 'missing-ino', 'fd-churn', 'unknown-reference',
+                  'duplicate-ino', 'malformed-fdinfo') or holder.startswith('inotify'):
+        target = child if holder == 'fd-deleted-name' else child / 'data' if holder == 'fd' else Path('/unrelated')
+        (task / 'fd' / '8').symlink_to(target)
+        text = f'ino:\t{info.st_ino}\n' if holder == 'fd' else 'ino:\t0\n'
+        if holder == 'missing-ino':
+            text = 'pos:\t0\n'
+        if holder.startswith('inotify'):
+            watch_ino = 0 if holder == 'inotify-clear' else info.st_ino
+            watch = f'inotify wd:1 ino:{watch_ino:x} sdev:1 mask:fff ignored_mask:0'
+            if holder == 'inotify-handle':
+                watch += ' fhandle-bytes:2 fhandle-type:1 f_handle:abcd'
+            if holder == 'inotify-bad-handle':
+                watch = 'inotify wd:1 ino:0 sdev:1 mask:fff ignored_mask:0 fhandle-bytes:2 fhandle-type:1 f_handle:ab'
+            if holder == 'inotify-malformed':
+                watch = 'inotify wd:1 ino:not-hex sdev:1 mask:fff ignored_mask:0'
+            if holder == 'inotify-incomplete':
+                watch = 'inotify wd:1 sdev:1 mask:fff ignored_mask:0'
+            if holder == 'inotify-second':
+                text += 'inotify wd:2 ino:0 sdev:1 mask:fff ignored_mask:0\n'
+            text += watch + '\n'
+            if holder == 'inotify-first':
+                text += 'inotify wd:2 ino:0 sdev:1 mask:fff ignored_mask:0\n'
+        if holder == 'unknown-reference':
+            text += 'future-watch ino:1 device:1\n'
+        if holder == 'duplicate-ino':
+            text += 'ino:\t0\n'
+        if holder == 'malformed-fdinfo':
+            text += 'pos\n'
+        (task / 'fdinfo' / '8').write_text(text)
     maps = ''
     if holder == 'maps':
         maps = f'1000-2000 r--p 0 {os.major(info.st_dev):x}:{os.minor(info.st_dev):x} {info.st_ino} /unrelated\n'
@@ -314,16 +357,48 @@ def test_linux_evidence_metadata_boundary(tmp_path, holder):
     if holder == 'virtual-proc':
         with (procroot / 'self' / 'mountinfo').open('a') as stream:
             stream.write('2 1 0:2 / /proc/loadavg rw - fuse fake rw\n')
+    if holder == 'non-proc':
+        (procroot / 'self' / 'mountinfo').write_text('1 0 0:1 / /proc rw - tmpfs tmpfs rw\n')
     record = dict(cfg['ownership'][0], creator_pid=123,
                   creator_start='linux:456' if holder == 'creator' else 'linux:111')
+    if holder == 'darwin-start':
+        record['creator_start'] = 'darwin:123:456'
+    cfg['ownership'][0] = record
+    save(path, cfg)
+    real_iterdir = Path.iterdir
+    fd_reads = 0
+    def iterdir(directory):
+        nonlocal fd_reads
+        if directory == task / 'fd':
+            fd_reads += 1
+            if holder == 'fd-churn' and fd_reads % 2 == 0:
+                return iter([])
+        return real_iterdir(directory)
     real_path = Path
     def paths(value):
         return procroot if value == '/proc' else real_path(value)
-    with mock.patch.object(mod.sys, 'platform', 'linux'), mock.patch.object(mod, 'Path', side_effect=paths):
+    out = io.StringIO()
+    with mock.patch.object(mod.sys, 'platform', 'linux'), mock.patch.object(mod, 'Path', side_effect=paths), \
+            mock.patch.object(Path, 'iterdir', iterdir):
         evidence = mod.holder_evidence(child, {(info.st_dev, info.st_ino)}, record)
+        with contextlib.redirect_stdout(out):
+            assert mod.main(['--config', str(path), '--cutoff', str(NOW)]) == 0
     expected = {'clear': 'clear', 'reuse': 'clear', 'creator': 'creator-live',
                 'incomplete': 'holder-evidence-incomplete', 'hidden-tasks': 'holder-evidence-incomplete',
-                'virtual-proc': 'holder-evidence-incomplete'}.get(holder, 'live-holder')
+                'virtual-proc': 'holder-evidence-incomplete',
+                'missing-ino': 'holder-evidence-incomplete', 'non-proc': 'holder-evidence-incomplete',
+                'fd-churn': 'holder-evidence-incomplete', 'darwin-start': 'holder-evidence-incomplete',
+                'inotify-clear': 'clear', 'inotify-malformed': 'holder-evidence-incomplete',
+                'inotify-incomplete': 'holder-evidence-incomplete',
+                'inotify-bad-handle': 'holder-evidence-incomplete',
+                'unknown-reference': 'holder-evidence-incomplete',
+                'duplicate-ino': 'holder-evidence-incomplete',
+                'malformed-fdinfo': 'holder-evidence-incomplete'}.get(holder, 'live-holder')
+    row = json.loads(out.getvalue())['roots'][0]['candidates'][0]
+    assert row['reason'] == ('policy-eligible' if expected == 'clear' else expected), (holder, row)
+    assert (row['class'] == 'proven-eligible') == (expected == 'clear'), (holder, row)
+    if expected != 'clear':
+        assert row['bytes'] is None, (holder, row)
     assert evidence == expected, (holder, evidence)
 
 
@@ -350,3 +425,109 @@ def test_numeric_tie_break_and_unowned_newer_run(tmp_path):
     rows = {r['name']: r for r in invoke(module(), path)['roots'][0]['candidates']}
     assert {n for n, r in rows.items() if r['reason'] == 'newest-three'} == {'pytest-3', 'pytest-9', 'pytest-10'}
     assert rows['pytest-999']['reason'] == 'ownership-missing'
+
+
+@pytest.mark.parametrize('field', ['device', 'inode'])
+def test_stale_ownership_at_entry_retains(tmp_path, field):
+    path, cfg, _ = fixture(tmp_path)
+    cfg['ownership'][0][field] += 1
+    save(path, cfg)
+    row = invoke(module(), path)['roots'][0]['candidates'][0]
+    assert (row['class'], row['reason'], row['bytes']) == ('retained', 'identity-changed', None), row
+
+
+def test_absolute_parent_alias_of_protected_root_refuses(tmp_path, capsys):
+    path, cfg, root = fixture(tmp_path)
+    (tmp_path / 'other').mkdir()
+    alias = str(tmp_path) + '/other/../inventory'
+    cfg['roots'][0]['path'] = alias
+    cfg['ownership'][0]['root'] = alias
+    cfg['protected_roots'] = [str(root)]
+    save(path, cfg)
+    assert module().main(['--config', str(path)]) == 2, 'protected alias accepted'
+    assert capsys.readouterr().err == 'config-refused: canonical-path\n'
+
+
+def test_fifo_descendant_retains(tmp_path):
+    path, _, root = fixture(tmp_path)
+    os.mkfifo(root / 'owned-0' / 'pipe')
+    row = invoke(module(), path)['roots'][0]['candidates'][0]
+    assert (row['class'], row['reason'], row['bytes']) == ('retained', 'special-file', None), row
+
+
+def test_recorded_regular_file_retains(tmp_path):
+    path, cfg, root = fixture(tmp_path)
+    child = root / 'owned-file'
+    child.write_bytes(b'fixture')
+    cfg['ownership'] = [dict(cfg['ownership'][0], name=child.name,
+                             device=child.stat().st_dev, inode=child.stat().st_ino)]
+    save(path, cfg)
+    rows = invoke(module(), path)['roots'][0]['candidates']
+    row = next(row for row in rows if row['name'] == child.name)
+    assert (row['class'], row['reason'], row['bytes']) == ('retained', 'not-directory', None), row
+
+
+def test_protected_component_in_root_path_retains(tmp_path):
+    base = tmp_path / 'worktrees'
+    base.mkdir()
+    path, _, _ = fixture(base)
+    report = invoke(module(), path)['roots'][0]
+    assert report['reason'] == 'protected-content', report
+    assert report['eligible_count'] == 0 and report['candidates'] == [], report
+
+
+def test_root_reopen_identity_mismatch_retains(tmp_path):
+    path, _, root = fixture(tmp_path)
+    mod = module()
+    real_open = mod.open_absolute
+    opens = 0
+    def reopen(name):
+        nonlocal opens
+        if name == str(root):
+            opens += 1
+            if opens == 2:
+                root.rename(tmp_path / 'moved-root')
+                root.mkdir()
+        return real_open(name)
+    with mock.patch.object(mod, 'open_absolute', side_effect=reopen):
+        report = invoke(mod, path)['roots'][0]
+    assert report['reason'] == 'identity-changed', report
+    row = report['candidates'][0]
+    assert (row['class'], row['reason'], row['bytes']) == ('retained', 'identity-changed', None), row
+    assert report['eligible_count'] == 0 and report['potentially_reclaimable_bytes'] == 0, report
+
+
+@pytest.mark.parametrize('change,reason', [
+    ('duplicate-field', 'duplicate-field'),
+    ('duplicate-protected-root', 'duplicate-protected-root'),
+    ('ownership-root', 'ownership-root'), ('root-kind', 'root-kind'),
+    ('roots-list', 'fields'), ('protected_roots-list', 'fields'), ('ownership-list', 'fields'),
+])
+def test_additional_config_refusals(tmp_path, change, reason):
+    path, cfg, _ = fixture(tmp_path)
+    if change == 'duplicate-protected-root':
+        cfg['protected_roots'] = [str(tmp_path / 'protected')] * 2
+    if change == 'ownership-root':
+        cfg['ownership'][0]['root'] = str(tmp_path / 'undeclared')
+    if change == 'root-kind':
+        cfg['roots'][0]['kind'] = 'unsupported'
+    if change.endswith('-list'):
+        cfg[change.removesuffix('-list')] = {}
+        if change == 'roots-list':
+            cfg['ownership'] = []
+    save(path, cfg)
+    if change == 'duplicate-field':
+        path.write_text(path.read_text().replace('"version": 1', '"version": 1, "version": 1'))
+    run = subprocess.run([sys.executable, '-B', str(SCRIPT), '--config', str(path),
+                          '--cutoff', str(NOW)], text=True, capture_output=True, timeout=10)
+    assert run.returncode == 2 and run.stdout == '', (change, run)
+    assert run.stderr == f'config-refused: {reason}\n', (change, run.stderr)
+
+
+def test_fifo_config_refuses_without_reading(tmp_path):
+    config = tmp_path / 'config.fifo'
+    os.mkfifo(config)
+    run = subprocess.run([sys.executable, '-B', str(SCRIPT), '--config', str(config)],
+                         text=True, capture_output=True, timeout=10)
+    assert run.returncode == 2 and run.stdout == '', run
+    assert run.stderr == 'config-refused: config-not-regular\n', run.stderr

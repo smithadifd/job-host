@@ -221,6 +221,9 @@ def holder_evidence(path, identities, record):
 
     def held(target):
         # readlink inspects kernel references; it does not follow them.
+        # A literal name can end with the kernel's deleted-reference suffix.
+        if target == str(path) or target.startswith(prefix):
+            return True
         target = target.removesuffix(' (deleted)')
         return target == str(path) or target.startswith(prefix)
 
@@ -252,7 +255,26 @@ def holder_evidence(path, identities, record):
                             if int(process.name) == os.getpid():
                                 continue
                             raise
-                        values = dict(line.split(':', 1) for line in text.splitlines() if ':' in line)
+                        values = {}
+                        for line in text.splitlines():
+                            if line.startswith('inotify '):
+                                watch = re.fullmatch(
+                                    r'inotify wd:[0-9a-f]+ ino:([0-9a-f]+) sdev:[0-9a-f]+'
+                                    r' mask:[0-9a-f]+ ignored_mask:[0-9a-f]+'
+                                    r'(?: fhandle-bytes:([0-9a-f]+) fhandle-type:[0-9a-f]+'
+                                    r' f_handle:([0-9a-f]+))?', line)
+                                if watch is None:
+                                    incomplete = True
+                                elif watch[2] is not None and len(watch[3]) != int(watch[2], 16) * 2:
+                                    incomplete = True
+                                elif int(watch[1], 16) in inodes:
+                                    live = True
+                            else:
+                                key, separator, value = line.partition(':')
+                                if not separator or key not in ('pos', 'flags', 'mnt_id', 'ino') or key in values:
+                                    incomplete = True
+                                else:
+                                    values[key] = value
                         if 'ino' not in values:
                             incomplete = True
                         elif int(values['ino'].strip()) in inodes:

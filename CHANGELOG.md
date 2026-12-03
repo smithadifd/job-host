@@ -5,6 +5,10 @@
 - Add a standalone report-only harness retention inventory with explicit
   provenance records, fail-closed holder evidence and metadata byte estimates.
   No deletion, producer integration or scheduled job is included.
+- Retain literal ` (deleted)` names and Linux inotify watch references in
+  holder evidence; unknown or incomplete descriptor representations retain.
+  Cover provenance, root revalidation and configuration refusal branches
+  with isolated regression and mutation checks.
 
 ## 0.2.0 — 2026-12-02
 
