@@ -16,7 +16,7 @@ job-host/tests/test_parity.py	93e95cd1f150beae8970046fe45f820e3e26ea6c
 job-host/tests/test_secret_resolution.py	7e99dc529c265a3bf53af861358b1081cb668757
 job-host/tests/test_split_integrations.py	e3d5e29498ed61be1a438948f420acbdf1c89790
 job-host/tests/test_timeout.py	b4dc1ec3e40fa83e88c59c081a35f50d6d425758
-launchd-kit/README.md	ff8fcb0862df1fee4cf924bcb8669b4a2efd8a43
+launchd-kit/README.md	42f3d5177d7747ab0e55dcefa1eedf829ecf5992
 launchd-kit/VERSION	0ea3a944b399d25f7e1b8fe684d754eb8da9fe7f
 launchd-kit/discord-notify.md	41ab8a62d3fa3b4f569481911e67e745cb6d5b22
 launchd-kit/discord-notify.sh	4cadaf154762cad2344aac707167982424221c18
