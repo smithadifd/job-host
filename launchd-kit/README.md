@@ -1184,68 +1184,98 @@ R7's gate and out of scope.
 ## `records.py` — the stage-3 record writes
 
 Stage 1 decides **whether** a continuation may run; stage 2 decides **what** it
-is. `records.py` is what a completed continuation **leaves behind** — the first
-writer behind the write scope `continuation.py:51` has declared since stage 1
-("spec drafts, ticket writes, SoT `QUESTIONS:`/`DECISIONS:` lines") and the
-`ticket-write` verb (`:160`) has allowlisted with nothing behind it.
+is. `records.py` is what a completed continuation **leaves behind**: a ticket
+comment, a ledger item link, a local stamp and a herald receipt.
 Feedback-broker design contract § 11 stage 3.
 
-Given one completed elicitation it writes four destinations in one step:
+Before any ticket call, it probes the **registered item** in the ledger and
+reads its **current spec**. That spec must contain exactly one `contract: v3`
+block, bound to the registered row and accepted by the shared contract grammar.
+`LEDGER_DB` must name an **existing** ledger database; this module never creates
+it. Missing items, missing specs and malformed contracts refuse before any
+ticket call.
+
+Given one admitted completed elicitation it writes four destinations in order:
 
 | # | destination | how | idempotent because |
 |---|---|---|---|
 | 1 | the **ticket** | the `ai-coding-tasks` skill's own `notion_tasks.api`, `POST /comments` | a journaled `done` marker; an interrupted write is resolved by reading that page's own thread |
-| 2 | the **SoT** | one append-only reference line on the pointed row's `QUESTIONS:`/`DECISIONS:` field | the line already carries the record hash |
-| 3 | the **ledger** | a write-once stamp under `<root>/ledger/` | create-once, keyed on the record hash |
+| 2 | the **ledger item** | one `item.linked` event with `rel: url`, targeting the ticket's page URL | content key `records:<ask>:<hash16>`; an existing key must match event kind, item and payload or the write refuses |
+| 3 | the **local stamp** | a write-once file under `<root>/ledger/`, including the link event id | create-once, keyed on the record hash |
 | 4 | the **receipt** | `$HOME/.herald/receipts/<askId>.json`, `wx` | create-once, keyed on the record hash |
 
 Every write is keyed on **(ask id, record hash)**, so a second run on the same
 completed elicitation is a no-op. The receipt is written **last** on purpose: it
-is the signal herald reads to render an ask "answered-and-acted" in-channel, and
-a receipt that could exist before the SoT line did would put a claim in the
-channel the SoT does not carry.
+is the signal herald reads to render an ask "answered-and-acted" in-channel.
+It must never claim a ledger link that has not landed. After a partial failure,
+repair the cause and rerun: landed destinations are reused, not unwound.
 
 **Nothing is armed and nothing loads it.** No plist, no `launchctl`, no
 `subprocess` at all, and `herald-watch-run.sh` is deliberately not wired to it —
 a test asserts the wrapper never names this file, and another asserts nothing
-else in the kit does either. The CLI is plan-only unless `--exec`.
+else in the kit does either. It remains **hand-run**; `record` is plan-only
+unless `--exec` is passed for that invocation.
 
-**Scope.** The SoT file must be a real, non-symlinked, regular file **inside the
-registered cwd**, and the row comes from the **registration**, not from the
-completion record — neither can be retargeted by whoever wrote the completion.
+**Scope.** The item id comes from the **registration**, not the completion.
+No SoT file is opened or written. Completion `sotPath` remains required,
+absolute and included in the record hash, but is not a file-access target.
+`sotField` remains `QUESTIONS` or `DECISIONS` and requires the registration's
+matching `sot-question` or `sot-decision` verb, alongside `ticket-write` and
+`stamp-receipt`. The link's `source` carries the reference and field; attribution
+is fixed (`actor: records`, `harness: feedback-broker`), not session-dependent.
+
 The herald path is computed from the ask id alone; `answers/` and `notes/` are a
 different loop's sink and this module neither reads, writes nor names them. The
 ticket client is wrapped so the only requests that can leave the module are an
 additive comment on the declared page and a read of that same page's thread —
-`PATCH /pages/<id>`, `DELETE` and any database call are unreachable rather than
-merely unused.
+`PATCH /pages/<id>`, `DELETE` and any Notion database call are unreachable rather
+than merely unused.
+
+The receipt's `sot` object keeps **exactly** `path`, `rowKey`, `field` and
+`reference`; `path` now names the **absolute ledger database path**, not
+completion `sotPath`. The local stamp's `sot` object additionally carries
+`event`, the link event identifier, instead of a markdown `line`.
 
 ### State it writes
 
 ```
 completions/<ask-id>.json               the completed elicitation, write-once
 records/<ask-id>.<hash>/ticket.*.json   the Notion write journal (begin/done)
-ledger/<ask-id>.<hash>.json             the ledger stamp, create-once
+ledger/<ask-id>.<hash>.json             the local stamp, create-once
 $HOME/.herald/receipts/<ask-id>.json    the herald receipt, create-once (`wx`)
 ```
+
+The first three relative paths are under `LK_CONTINUATION_DIR` (stage 1's
+root); `<hash>` is the first 16 hex characters of the record hash.
+`LEDGER_DB` holds the durable `item.linked` event separately from the local
+stamp. `HERALD_STATE_DIR` overrides the default `$HOME/.herald` receipt root.
+The plan retains destination names `ticket`, `sot`, `ledger` and `receipt`;
+`sot` now targets the database, registered item and ticket URL, and checks the
+live link event's kind, item and payload for its done status.
 
 ### Usage
 
 ```bash
+# set LEDGER_DB to an existing ledger containing the registered item's current spec
+
 # the resumed session, once it has drafted the spec
 records.py complete --ask-id "$ASK" --from-file completion.json
 
 # what would be written, writing nothing
 records.py plan --ask-id "$ASK"
 
-# plan-only (the default); add --exec to actually write the record
+# plan-only (the default)
+records.py record --ask-id "$ASK" --consumer session
+
+# explicitly write the record (hand-run only)
 records.py record --ask-id "$ASK" --consumer session --exec
 ```
 
 ### Smoke tests
 
-[`test-records.py`](./test-records.py) (96 tests, stdlib `unittest`) is one class
-per seam plus an end-to-end class and a nothing-is-armed class. **No live
+[`test-records.py`](./test-records.py) (106 tests, stdlib `unittest`) covers the
+seams, end-to-end writes, nothing-is-armed guarantees and a ledger admission,
+link-conflict and recovery matrix using temporary databases. **No live
 Notion**: the ticket client is injected everywhere, and a socket tripwire proves
 a full end-to-end record write opens none. It reuses `test-continuation.py`'s
 herald fixtures and `test-elicitation.py`'s source-inspection helpers rather than
