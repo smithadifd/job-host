@@ -26,7 +26,8 @@ Rules, over every line:
   ``~/`` paths into private folders, a secrets folder under the home
   folder, private-network host names, decision numbers and private schema
   names, plus token shapes and private-key headers.
-- The deny list: person, owner and private-system words come only from the
+- The deny list: the work-email term, the only hard person term, and the
+  private-system words come only from the
   environment variable NO_PERSON_DENY, a case-insensitive regular
   expression of terms joined by ``|`` (CI fills it from the repository
   secret of that name). No word is spelled in a tracked file. A match is
