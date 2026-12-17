@@ -272,7 +272,7 @@ def test_a_planted_word_in_an_author_identity_fails(tmp_path):
 
 def test_an_identity_allowance_row_allows_that_identity_only(tmp_path):
     repo = scratch(tmp_path, identity=("Test", f"{WORD}@example.invalid"))
-    row = f":commit-identity\t{hashlib.sha256(WORD.encode()).hexdigest()}\tthe repository owner's public commit identity\n"
+    row = f":commit-identity\t{hashlib.sha256(WORD.encode()).hexdigest()}\ta commit identity the repository allows\n"
     with open(repo / "scripts" / "no-person-allowance.tsv", "a", encoding="utf-8") as handle:
         handle.write(row)
     git(repo, "add", "-A")
@@ -287,23 +287,37 @@ def test_an_identity_allowance_row_allows_that_identity_only(tmp_path):
     assert "README.md:1: deny-list" in output
 
 
-def test_a_schema_allowance_does_not_allow_the_handle_in_other_files(tmp_path):
-    path = "launchd-kit/telemetry/serotine-run-v1.schema.json"
+def test_a_path_allowance_does_not_allow_the_term_in_other_files(tmp_path):
+    path = "docs/example.schema.json"
     handle = WORD
-    data = '{"$id": "https://github.com/' + handle + '/example/schema.json"}\n'
+    data = '{"$id": "https://example.invalid/' + handle + '/schema.json"}\n'
     row = f"{path}\t{hashlib.sha256(handle.encode()).hexdigest()}\tpublic schema annotation\n"
     repo = scratch(tmp_path, {path: data})
     with open(repo / "scripts/no-person-allowance.tsv", "a", encoding="utf-8") as allowance:
         allowance.write(row)
     git(repo, "add", "-A")
     code, output = scan(repo, deny=handle)
-    assert code == 0, "the schema allowance must be used: " + output
+    assert code == 0, "the path allowance must be used: " + output
     (repo / "notes.md").write_text(f"{handle}\n", encoding="utf-8")
     git(repo, "add", "-A")
     code, output = scan(repo, deny=handle)
-    assert code == 1, "the schema allowance leaked to another file"
+    assert code == 1, "the path allowance leaked to another file"
     assert "notes.md:1: deny-list" in output.splitlines()
     assert handle not in output.lower()
+
+
+def test_the_repository_allowance_file_is_valid_and_carries_no_rows():
+    # The live file is read as data: it must parse cleanly, and with no deny-list
+    # term left that needs an exception it holds only comment lines.
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("check_no_person_under_test", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    text = (ROOT / "scripts" / "no-person-allowance.tsv").read_text(encoding="utf-8")
+    pairs, problems = module.parse_allowance(text)
+    assert problems == [], problems
+    assert pairs == {}, "the repository allowance file must hold no rows"
 
 
 def test_a_stale_allowance_row_fails(tmp_path):
