@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import os
+import stat
 import subprocess
 import sys
 import time
@@ -46,6 +47,68 @@ class LockContentionTest(ScratchCase):
     def logs(self):
         return "".join(p.read_text() for p in sorted(self.log_dir.glob("*.log")))
 
+    def diagnose(self, procs):
+        """Best-effort observed state; never drain a contender's pipes."""
+        parts = []
+        try:
+            parts.append("monotonic=%s" % time.monotonic())
+            for i, proc in enumerate(procs):
+                parts.append("contender[%s] poll=%r" % (i, proc.poll()))
+            for directory in (self.log_dir, self.lock):
+                parts.append("listing %s:\n" % directory)
+                if not directory.exists():
+                    parts.append("(absent)")
+                    continue
+                for path in [directory, *sorted(directory.iterdir())]:
+                    info = path.lstat()
+                    parts.append("%s mtime_ns=%s %s" % (
+                        stat.filemode(info.st_mode), info.st_mtime_ns, path))
+            for path in sorted(self.log_dir.glob("*.log")):
+                parts.append("log %s:\n%s" % (path.name, path.read_text()))
+        except Exception as exc:
+            parts.append("diagnose error: %s: %s" % (type(exc).__name__, exc))
+        return "\n".join(parts)
+
+    def test_diagnose_reports_logs_lock_and_contenders(self):
+        self.log_dir.mkdir()
+        self.lock.mkdir()
+        (self.log_dir / "stand-in.log").write_text("stand-in body start\n")
+        procs = []
+        try:
+            procs.append(subprocess.Popen(
+                ["/bin/sleep", "60"], stdout=subprocess.PIPE, stderr=subprocess.PIPE))
+            procs.append(subprocess.Popen(["/usr/bin/true"]))
+            procs[1].wait(timeout=5)
+            before = time.monotonic()
+            diagnostic = self.diagnose(procs)
+            after = time.monotonic()
+            self.assertIn("stand-in.log", diagnostic)
+            self.assertIn("stand-in body start\n", diagnostic)
+            self.assertIn("listing %s:\n" % self.lock, diagnostic)
+            self.assertIn("contender[0] poll=None", diagnostic)
+            self.assertIn("contender[1] poll=0", diagnostic)
+            stamp = float(diagnostic.splitlines()[0].removeprefix("monotonic="))
+            self.assertLessEqual(before, stamp)
+            self.assertLessEqual(stamp, after)
+            self.assertIn("drwx", diagnostic)
+            self.assertIn("mtime_ns=", diagnostic)
+
+            # A disappearing directory must not mask the original assertion.
+            self.log_dir = self.scratch / "missing-logs"
+            self.assertIn("(absent)", self.diagnose(procs))
+            self.log_dir = self.scratch / "not-a-directory"
+            self.log_dir.write_text("not a directory")
+            self.assertIn("diagnose error: NotADirectoryError:", self.diagnose(procs))
+        finally:
+            for proc in procs:
+                if proc.poll() is None:
+                    proc.terminate()
+                proc.wait(timeout=5)
+                if proc.stdout is not None:
+                    proc.stdout.close()
+                if proc.stderr is not None:
+                    proc.stderr.close()
+
     def wait_for(self, predicate, secs=15):
         deadline = time.time() + secs
         while time.time() < deadline:
@@ -67,13 +130,14 @@ class LockContentionTest(ScratchCase):
                 procs.append(self.start(start_gate=start_gate, FIXTURE_BODY=body,
                                         FIXTURE_TIMEOUT="60"))
             start_gate.touch()
-            self.assertTrue(self.wait_for(
+            ready = self.wait_for(
                 lambda: self.logs().count("fixture body start") > 1
-                or sum(p.poll() is not None for p in procs) >= CONTENDERS - 1),
-                "contenders must take the contended exit while the holder runs")
-            self.assertEqual(self.logs().count("fixture body start"), 1)
-            self.assertEqual(sum(p.poll() is None for p in procs), 1,
-                             "the winner must still hold the lock")
+                or sum(p.poll() is not None for p in procs) >= CONTENDERS - 1)
+            self.assertTrue(ready, msg=self.diagnose(procs) if not ready else None)
+            starts = self.logs().count("fixture body start")
+            self.assertEqual(starts, 1, msg=self.diagnose(procs) if starts != 1 else None)
+            running = sum(p.poll() is None for p in procs)
+            self.assertEqual(running, 1, msg=self.diagnose(procs) if running != 1 else None)
         finally:
             start_gate.touch()
             release.touch()
@@ -83,7 +147,8 @@ class LockContentionTest(ScratchCase):
                 results.append((p.returncode, err))
 
         self.assertEqual([rc for rc, _ in results], [0] * CONTENDERS)
-        self.assertEqual(self.logs().count("fixture body start"), 1)
+        starts = self.logs().count("fixture body start")
+        self.assertEqual(starts, 1, msg=self.diagnose(procs) if starts != 1 else None)
         skipped = [err for _, err in results if "another run is active" in err]
         self.assertEqual(len(skipped), CONTENDERS - 1)
         self.assertFalse(self.lock.exists(), "the winner must release the lock at exit")
