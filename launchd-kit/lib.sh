@@ -1757,6 +1757,15 @@ if [[ -f "$_LK_DIR/lib/telemetry.sh" ]]; then source "$_LK_DIR/lib/telemetry.sh"
 #|  return 0
 #|}
 #|
+#|# _lk_token_one_line: 0 only when the token has no line break. A line break would
+#|# split the Authorization header, so such a token is never sent at all.
+#|_lk_token_one_line() {
+#|  case "$1" in
+#|    *$'\n'*|*$'\r'*) return 1 ;;
+#|  esac
+#|  return 0
+#|}
+#|
 #|_lk_push_spool() {
 #|  local spool="$1" cursor="$2"
 #|  [[ -n "${SEROTINE_INGEST_URL:-}" && -n "${SEROTINE_INGEST_TOKEN:-}" ]] || return 0
@@ -1815,11 +1824,17 @@ if [[ -f "$_LK_DIR/lib/telemetry.sh" ]]; then source "$_LK_DIR/lib/telemetry.sh"
 #|    return 0
 #|  fi
 #|
-#|  code="$(printf '%s' "$body" | curl -sS -m "${SEROTINE_INGEST_TIMEOUT:-5}" \
+#|  # argv is world-readable through `ps`, so curl reads the Authorization header
+#|  # from file descriptor 3 (stdin already carries the body). printf is a shell
+#|  # builtin, so the token is in no process's argument list. If descriptor 3
+#|  # cannot be opened, bash does not run the group and nothing is sent.
+#|  code="$(_lk_token_one_line "$SEROTINE_INGEST_TOKEN" && {
+#|    printf '%s' "$body" | curl -sS -m "${SEROTINE_INGEST_TIMEOUT:-5}" \
 #|      -o /dev/null -w '%{http_code}' -X POST \
-#|      -H "Authorization: Bearer $SEROTINE_INGEST_TOKEN" \
+#|      -H @/dev/fd/3 \
 #|      -H 'Content-Type: application/x-ndjson' \
-#|      --data-binary @- "$SEROTINE_INGEST_URL" 2>/dev/null)" || return 0
+#|      --data-binary @- "$SEROTINE_INGEST_URL"
+#|  } 2>/dev/null 3< <(printf 'Authorization: Bearer %s\n' "$SEROTINE_INGEST_TOKEN"))" || return 0
 #|  if [[ "$code" =~ ^2[0-9][0-9]$ ]]; then
 #|    printf '%s' "$complete" >"$cursor" 2>/dev/null || true
 #|  fi
@@ -2088,12 +2103,15 @@ if [[ -f "$_LK_DIR/lib/telemetry.sh" ]]; then source "$_LK_DIR/lib/telemetry.sh"
 #|
 #|  # The run id's single '/' is legal unencoded in a query value (RFC 3986) and
 #|  # is exactly the form serotine's README curl recipe uses.
-#|  code="$(printf '%s' "$body" | "$_LK_TELEMETRY_TIMEOUT_FN" "$((timeout + 5))" curl -sS \
+#|  # The Authorization header travels on descriptor 3; see _lk_push_spool.
+#|  code="$(_lk_token_one_line "$token" && {
+#|    printf '%s' "$body" | "$_LK_TELEMETRY_TIMEOUT_FN" "$((timeout + 5))" curl -sS \
 #|      -m "$timeout" --connect-timeout 5 \
 #|      -o /dev/null -w '%{http_code}' -X POST \
-#|      -H "Authorization: Bearer $token" \
+#|      -H @/dev/fd/3 \
 #|      -H 'Content-Type: application/x-ndjson' \
-#|      --data-binary @- "$url?run_id=$runid" 2>/dev/null)" || code="000"
+#|      --data-binary @- "$url?run_id=$runid"
+#|  } 2>/dev/null 3< <(printf 'Authorization: Bearer %s\n' "$token"))" || code="000"
 #|
 #|  # One line in the run log so an operator enabling a cohort can see what
 #|  # happened without turning on anything else. Only ever reached when armed.

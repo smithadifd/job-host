@@ -7,9 +7,11 @@ comment and documentation edits. Their rows in `scripts/job-host-blobs.tsv` pin 
 bytes, not the source commit's blobs. A re-carve must preserve these edits.
 The pins file's two header lines are fixed parser syntax retained for compatibility.
 
+- `job-host/BOUNDARY.md`
 - `job-host/README.md`
 - `job-host/host.sh`
 - `job-host/tests/test_lock.py`
+- `job-host/tests/test_split_integrations.py`
 - `launchd-kit/README.md`
 - `launchd-kit/discord-notify.md`
 - `launchd-kit/discord-notify.sh`

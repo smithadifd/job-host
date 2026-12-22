@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+- **Security: keep the telemetry push token out of curl's arguments.** Both
+  telemetry pushes in `launchd-kit` (the run line and the failure trace) put
+  `SEROTINE_INGEST_TOKEN` on curl's command line, so any local process could
+  read it from the process list while curl ran. curl now reads the
+  `Authorization` header from a file descriptor, and the request body still
+  arrives on stdin. Reading a header from a file needs curl 7.55.0 or newer;
+  an older curl cannot send the token, so pushes from it would not be
+  authorized.
+- A push token that holds a line break is never sent, because it would split
+  the header. The run line stays in the spool, the trace is logged as
+  `http 000`, and the job's result is unchanged.
+
+Jobs that push telemetry should upgrade once this is released. Consider
+replacing a token that was used on a machine with other local users.
+
 ## 0.2.0 — 2026-12-02
 
 - Resolve notifier `notify.json` from `harness-core` first, with a

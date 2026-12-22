@@ -46,9 +46,10 @@ again is inert. `tests/test_boundary.py` checks every function and line below.
 | `launchd-kit/lib/telemetry.sh` | `_lk_append_spool_line` | 149 | Serotine payload | — | Locked spool append with rollback. |
 | `launchd-kit/lib/telemetry.sh` | `_lk_emit_run_core` | 359 | Serotine payload | — | Builds, spools and pushes a run line. |
 | `launchd-kit/lib/telemetry.sh` | `_lk_resync_cursor` | 504 | Serotine payload | — | Repairs a push cursor. |
-| `launchd-kit/lib/telemetry.sh` | `_lk_push_spool` | 538 | Serotine payload | — | Best-effort sink adapter. |
-| `launchd-kit/lib/telemetry.sh` | `_lk_collect_failure` | 676 | Serotine payload | — | Failure forensics. |
-| `launchd-kit/lib/telemetry.sh` | `_lk_attach_trace` | 807 | Serotine payload | — | Failure trace POST. |
+| `launchd-kit/lib/telemetry.sh` | `_lk_token_one_line` | 540 | Serotine payload | — | Refuses a push token that holds a line break. |
+| `launchd-kit/lib/telemetry.sh` | `_lk_push_spool` | 547 | Serotine payload | — | Best-effort sink adapter. |
+| `launchd-kit/lib/telemetry.sh` | `_lk_collect_failure` | 691 | Serotine payload | — | Failure forensics. |
+| `launchd-kit/lib/telemetry.sh` | `_lk_attach_trace` | 822 | Serotine payload | — | Failure trace POST. |
 
 ## Top-level definitions that are not functions
 

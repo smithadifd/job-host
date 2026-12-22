@@ -9,7 +9,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 
@@ -590,6 +592,159 @@ def test_notifier_file_gate(tmp_path, entry, strict, target):
             ]
     finally:
         notifier.chmod(0o644)
+
+
+# Telemetry pushes. Any local process can read another process's arguments, so
+# the bearer token must reach curl some other way.
+FAKE_TOKEN = "made-up-token-for-tests"
+PUSH_PATHS = {"run_line": "/ingest", "trace": "/ingest/trace"}
+PUSH_SCRIPT = r'''
+set -uo pipefail
+source "$ENTRY"
+TOOL_NAME=push-fixture
+LK_STAMP=2026-10-07_120000
+LOG="$PUSH_LOG"
+printf 'fixture failure line\n' >"$LOG"
+lk_emit_run --status fail --exit-code 7 --operation push.operation --trigger manual
+printf 'emit-rc=%s\n' "$?"
+'''
+
+
+def run_push(root: Path, entry: str, token: str, url: str, bindir: Path | None = None):
+    """Emit one failing run with trace capture on, so both pushes are attempted."""
+    kit = root / "kit"
+    (kit / "launchd-kit").mkdir(parents=True)
+    shutil.copyfile(LIB, kit / "launchd-kit/lib.sh")
+    if entry != "standalone":
+        shutil.copytree(SPLIT, kit / "launchd-kit/lib")
+    if entry == "host":
+        (kit / "job-host").mkdir()
+        shutil.copyfile(HOST, kit / "job-host/host.sh")
+    log = root / "run.log"
+    path = "/usr/bin:/bin:/usr/sbin:/sbin"
+    env = {
+        "HOME": str(root),
+        "PATH": f"{bindir}:{path}" if bindir else path,
+        "TMPDIR": str(root),
+        "ENTRY": str(kit / ("job-host/host.sh" if entry == "host" else "launchd-kit/lib.sh")),
+        "PUSH_LOG": str(log),
+        "SEROTINE_SPOOL_DIR": str(root / "spool"),
+        "SEROTINE_EMIT_HELPER": str(HELPER),
+        "SEROTINE_STRIP_HELPER": str(REPO / "launchd-kit/telemetry/serotine_spool.py"),
+        "SEROTINE_TRACE_HELPER": str(REPO / "launchd-kit/telemetry/serotine_trace.py"),
+        "SEROTINE_USAGE_FALLBACK_DISABLE": "1",
+        "SEROTINE_HOST": "fixture-host",
+        "SEROTINE_JOB_LABEL": "org.example.push-fixture",
+        "SEROTINE_TRACE_CAPTURE": "fail",
+        "SEROTINE_INGEST_URL": url,
+        "SEROTINE_INGEST_TOKEN": token,
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "NO_PROXY": "*",
+        "no_proxy": "*",
+    }
+    proc = subprocess.run(
+        [BASH, "-c", PUSH_SCRIPT], env=env, cwd=str(root), text=True,
+        capture_output=True, timeout=60,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout == "emit-rc=0\n", "a push must never change the wrapper's result"
+    spool = root / "spool" / "spool.jsonl"
+    assert spool.is_file(), f"no run line was spooled: {proc.stderr}"
+    return spool, Path(f"{spool}.cursor"), log.read_text()
+
+
+def curl_stub(root: Path):
+    """A curl that records its arguments, its `-H @file` headers and its stdin."""
+    bindir = root / "bin"
+    bindir.mkdir()
+    capture = root / "curl.jsonl"
+    curl = bindir / "curl"
+    curl.write_text(
+        f"#!{sys.executable}\n"
+        "import json, sys\n"
+        "a = sys.argv[1:]\n"
+        "values = [a[i + 1] for i, arg in enumerate(a) if arg == '-H']\n"
+        "headers = [open(v[1:]).read() for v in values if v.startswith('@')]\n"
+        f"with open({str(capture)!r}, 'a') as f:\n"
+        "    f.write(json.dumps({'argv': a, 'header_files': headers,\n"
+        "                        'body': sys.stdin.read()}) + '\\n')\n"
+        "print('204', end='')\n"
+    )
+    curl.chmod(0o755)
+    return bindir, capture
+
+
+@pytest.mark.parametrize("entry", ["split", "host", "standalone"])
+@pytest.mark.parametrize("push", ["run_line", "trace"])
+def test_push_token_is_not_in_curl_arguments(tmp_path, entry, push):
+    bindir, capture = curl_stub(tmp_path)
+    spool, cursor, log = run_push(
+        tmp_path, entry, FAKE_TOKEN, "http://sink.invalid/ingest", bindir)
+    calls = [json.loads(line) for line in capture.read_text().splitlines()]
+    assert len(calls) == 2, "expected one run-line push and one trace push"
+    call = next(c for c in calls
+                if c["argv"][-1].split("?")[0].endswith(PUSH_PATHS[push]))
+    token_args = [arg for arg in call["argv"] if FAKE_TOKEN in arg]
+    assert token_args == [], f"{push} push: the token is in curl's arguments"
+    assert call["header_files"] == [f"Authorization: Bearer {FAKE_TOKEN}\n"], (
+        f"{push} push: the header channel must hold exactly the Authorization line")
+    if push == "run_line":
+        assert call["body"].rstrip("\n") == spool.read_text().rstrip("\n")
+        assert cursor.read_text() == str(spool.stat().st_size)
+    else:
+        assert "fixture failure line" in call["body"]
+        assert "(http 204)" in log
+    assert FAKE_TOKEN not in call["body"] + log
+
+
+@pytest.mark.parametrize("entry", ["split", "host", "standalone"])
+@pytest.mark.parametrize("line_break", ["\n", "\r", "\r\n"], ids=["lf", "cr", "crlf"])
+@pytest.mark.parametrize("where", ["middle", "end"])
+def test_push_token_with_a_line_break_is_never_sent(tmp_path, entry, line_break, where):
+    bindir, capture = curl_stub(tmp_path)
+    token = FAKE_TOKEN + line_break + ("X-Injected: 1" if where == "middle" else "")
+    spool, cursor, log = run_push(
+        tmp_path, entry, token, "http://sink.invalid/ingest", bindir)
+    assert not capture.exists(), "curl was started with a token that holds a line break"
+    assert not cursor.exists(), "the cursor moved although nothing was sent"
+    assert len(spool.read_text().splitlines()) == 1
+    assert "(http 000)" in log, "the refused trace push must be logged as failed"
+    assert FAKE_TOKEN not in log
+
+
+@pytest.mark.skipif(not Path("/usr/bin/curl").is_file(), reason="needs the system curl")
+@pytest.mark.parametrize("entry", ["split", "host", "standalone"])
+def test_real_curl_sends_the_authorization_header(tmp_path, entry):
+    requests = []
+
+    class Sink(BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = self.rfile.read(int(self.headers["Content-Length"]))
+            requests.append((self.path.split("?")[0], self.headers.get_all("Authorization"),
+                             self.headers.get_all("Content-Type"), body))
+            self.send_response(204)
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Sink)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        spool, cursor, log = run_push(
+            tmp_path, entry, FAKE_TOKEN, f"http://127.0.0.1:{server.server_port}/ingest")
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+    assert [request[0] for request in requests] == ["/ingest", "/ingest/trace"], log
+    for _, authorization, content_type, _ in requests:
+        assert authorization == [f"Bearer {FAKE_TOKEN}"]
+        assert content_type == ["application/x-ndjson"]
+    assert requests[0][3].rstrip(b"\n") == spool.read_bytes().rstrip(b"\n")
+    assert b"fixture failure line" in requests[1][3]
+    assert cursor.read_text() == str(spool.stat().st_size)
 
 
 if __name__ == "__main__":
