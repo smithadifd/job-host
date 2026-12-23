@@ -18,6 +18,7 @@ The pins file's two header lines are fixed parser syntax retained for compatibil
 - `launchd-kit/install-op-resolve.sh`
 - `launchd-kit/lib.sh`
 - `launchd-kit/lib/chain.sh`
+- `launchd-kit/lib/notify.sh`
 - `launchd-kit/lib/telemetry.sh`
 - `launchd-kit/serotine_usage.py`
 - `launchd-kit/telemetry/serotine-run-v1.schema.json`

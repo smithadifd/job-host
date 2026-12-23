@@ -71,8 +71,8 @@
 #   lk_notify_strict <title> [color] < body-on-stdin
 #                               Same as lk_notify but PROPAGATES the notifier's
 #                               exit status — for 2xx-gated marker patterns (write
-#                               a marker only after Discord accepts). May fail the
-#                               caller; never use in a crash-alert path.
+#                               a marker only after Discord accepts). Same time
+#                               limit. May fail the caller; never for crash alerts.
 #   lk_require_cmd <cmd...>     Assert each command resolves to an EXECUTABLE on
 #                               the pinned PATH (a present-but-non-executable
 #                               file fails, same as a missing one). Silent on
@@ -957,20 +957,53 @@ if [[ -f "$_LK_DIR/lib/telemetry.sh" ]]; then source "$_LK_DIR/lib/telemetry.sh"
 #|# unreadable or non-regular notifier is treated as a delivery failure (non-zero) here,
 #|# because the caller is relying on delivery to have happened.
 #|#
+#|# The notifier call is HARD-BOUNDED exactly as in lk_notify: same timeout
+#|# function, same LK_NOTIFY_TIMEOUT_SECS (default 300s; see lk_notify for why it
+#|# is that long). Without it a wedged notifier would hold the caller, and the
+#|# caller's single-run lock, forever. A timeout returns non-zero (124, or 137
+#|# when the SIGKILL is what ended the notifier), so the caller writes no marker.
+#|# A notifier killed after Discord accepted the post is reported as a failure
+#|# too: a repeated post is recoverable, a marker for an unsent one is not.
+#|#
+#|# The limit must be a whole number of seconds from 0 to 99999999; unset or empty
+#|# means 300. Anything else (a word, 300s, 1.5, -5) returns 1 with a reason and
+#|# the notifier is not started. The value is checked BEFORE any arithmetic reads
+#|# it: bash 3.2 under `set -u` aborts on an arithmetic error in a way that can
+#|# reach a caller's `... | lk_notify_strict || rc=$?` as 0, a success for a post
+#|# nobody sent.
+#|#
 #|# Do NOT use this in a crash-alert or other must-never-fail path — that contract
 #|# belongs to lk_notify. This one is deliberately allowed to fail the caller.
 #|lk_notify_strict() {
 #|  local title="${1:-$TOOL_NAME}"
 #|  local color="${2:-$LK_COLOR_BLURPLE}"
 #|  local notify="${NOTIFY_SCRIPT:-$HOME/.claude/scripts/discord-notify.sh}"
-#|  local body
+#|  local secs="${LK_NOTIFY_TIMEOUT_SECS:-300}"
+#|  local body rc=0 started
 #|  body="$(cat)"
 #|
 #|  if [[ ! -f "$notify" || ! -r "$notify" ]]; then
 #|    echo "lk_notify_strict: notify script not a readable regular file ($notify) — treating as delivery failure" >&2
 #|    return 1
 #|  fi
-#|  printf '%s' "$body" | bash "$notify" "$title" "$color"
+#|
+#|  # Eight digits is over three years, and stays inside what every timeout tier
+#|  # accepts. 10# reads a leading zero as decimal: a bare 08 is an octal error.
+#|  if [[ ! "$secs" =~ ^0*[0123456789]{1,8}$ ]]; then
+#|    printf 'lk_notify_strict: LK_NOTIFY_TIMEOUT_SECS must be a whole number of seconds from 0 to 99999999, got %q — post not sent, treating as delivery failure\n' "$secs" >&2
+#|    return 1
+#|  fi
+#|  secs=$((10#$secs))
+#|
+#|  # Body on stdin, timed from after it is read, and a timeout reported only when
+#|  # the elapsed time corroborates the 124/137: see lk_notify for each reason.
+#|  started=$SECONDS
+#|  printf '%s' "$body" | "$_LK_NOTIFY_TIMEOUT_FN" "$secs" bash "$notify" "$title" "$color" || rc=$?
+#|
+#|  if (( (rc == 124 || rc == 137) && SECONDS - started >= secs )); then
+#|    echo "lk_notify_strict: notifier exceeded ${secs}s and was killed — treating as delivery failure" >&2
+#|  fi
+#|  return "$rc"
 #|}
 #|
 #|# --- lk_enable_crash_alert: red Discord ping on non-zero exit ----------------
