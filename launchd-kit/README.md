@@ -291,7 +291,7 @@ Telemetry env-var contract (all optional; read at emit time):
 | `SEROTINE_TRIGGER` | `launchd` | Default `serotine.run.trigger`. |
 | `SEROTINE_SPOOL_DIR` | See `lk_emit_run` | Spool + cursor directory; set explicitly for a custom installation. |
 | `SEROTINE_INGEST_URL` | — | Push target. Push happens only if URL **and** token are set. |
-| `SEROTINE_INGEST_TOKEN` | — | Bearer token for the push. **Never logged.** |
+| `SEROTINE_INGEST_TOKEN` | — | Bearer token for the push. **Never logged, and never on a command line.** A token that holds a line break is not sent. |
 | `SEROTINE_INGEST_TIMEOUT` | `5` | `curl --max-time` seconds for the push. |
 | `SEROTINE_USAGE_FALLBACK_DISABLE` | `0` | `1` skips the session-JSONL usage fallback. |
 | `SEROTINE_USAGE_PROJECTS_DIR` | See `serotine_usage.py` | Session-JSONL root for the fallback; set explicitly for a custom installation. |
