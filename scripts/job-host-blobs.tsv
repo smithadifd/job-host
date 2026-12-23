@@ -1,6 +1,6 @@
 # Source commit: d74803c9a85a43ee83d4278bb0e04292d952c788
 # path TAB immutable source git blob
-job-host/BOUNDARY.md	9887b621f1e0171a3e712cfcaeaa879bc9671b43
+job-host/BOUNDARY.md	298441de620218d2237989bce5216afe6e729454
 job-host/README.md	8e2454eba039a446d33491577701a01e09ac62e4
 job-host/host.sh	0ef52b30b971b456fb6ba7c8f256210a05302009
 job-host/jh_secrets.py	5914ce5cc8b450b1e1a9099898454b36f31174d9
@@ -14,16 +14,16 @@ job-host/tests/test_boundary.py	9e79ee6046a9d4bbe63c0bd3a49978cc11f7db27
 job-host/tests/test_lock.py	cb50ff51d349f72c32c0a83c9fb96882ef71fd34
 job-host/tests/test_parity.py	93e95cd1f150beae8970046fe45f820e3e26ea6c
 job-host/tests/test_secret_resolution.py	7e99dc529c265a3bf53af861358b1081cb668757
-job-host/tests/test_split_integrations.py	972f0d35d8a58db82ab122da53a349ac3a22a04e
+job-host/tests/test_split_integrations.py	41a443da1e583ecb68897b09dda89504ae0968da
 job-host/tests/test_timeout.py	b4dc1ec3e40fa83e88c59c081a35f50d6d425758
-launchd-kit/README.md	5d0d2e14c6e045970077ba51e27bce94246c4f17
+launchd-kit/README.md	3cbfd93c3953df64bc92bed2227050d1f27f59ef
 launchd-kit/VERSION	0ea3a944b399d25f7e1b8fe684d754eb8da9fe7f
 launchd-kit/discord-notify.md	41ab8a62d3fa3b4f569481911e67e745cb6d5b22
 launchd-kit/discord-notify.sh	4cadaf154762cad2344aac707167982424221c18
 launchd-kit/install-op-resolve.sh	086def1176285867e8bfd9680aeb9006317fd800
-launchd-kit/lib.sh	bcb37c47a098ba22240af82682b2013d8a54e022
+launchd-kit/lib.sh	40377e9020a340a8674cf817c8b707693f931cdb
 launchd-kit/lib/chain.sh	64e49a7313531a02d0db64f2cff2fea4d1fa49c8
-launchd-kit/lib/notify.sh	ee938e201accdf127b35ad7101563a2a1f970a61
+launchd-kit/lib/notify.sh	691a3a60de50a09fc87eb54e6159113576498411
 launchd-kit/lib/telemetry.sh	46c3619c7ffba39908b109d1f4222502f40167d7
 launchd-kit/op-resolve.py	7113ba5831ccdb31add0fbe9652f82dde93d623d
 launchd-kit/serotine_usage.py	e81028509913843543059051a60c9cc12d1b6adb

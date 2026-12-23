@@ -594,6 +594,123 @@ def test_notifier_file_gate(tmp_path, entry, strict, target):
         notifier.chmod(0o644)
 
 
+# lk_notify_strict's time limit. The stub notifier records what it was given,
+# then follows $BEHAVIOR. A hang lasts HANG_SECS, long past the 1s limit, and
+# ends in success: an unbounded call returns 0 and leaves "survived" behind.
+HANG_SECS = 8
+STRICT_STUB = r'''#!/bin/bash
+printf 'title=%s\ncolor=%s\n' "$1" "$2" >"$STUB_DIR/received"
+cat >>"$STUB_DIR/received"
+case "$BEHAVIOR" in
+  hang) sleep "$HANG_SECS"; : >"$STUB_DIR/survived" ;;
+  hang-ignoring-term)
+    trap '' TERM
+    sleep "$HANG_SECS"; : >"$STUB_DIR/survived" ;;
+  exit-*) exit "${BEHAVIOR#exit-}" ;;
+esac
+exit 0
+'''
+STRICT_CALL = r'''
+set -uo pipefail
+source "$ENTRY"
+rc=0
+lk_notify_strict "Strict title" "$LK_COLOR_GREEN" || rc=$?
+if (( rc == 0 )); then : >"$STUB_DIR/marker"; fi
+exit "$rc"
+'''
+
+
+def run_strict(root: Path, entry: str, behavior: str, limit: str | None,
+               script: str = STRICT_CALL, body: str = "strict body", **extra):
+    """Run `script` against the stub notifier through one of the entry points."""
+    kit = root / "kit"
+    (kit / "launchd-kit").mkdir(parents=True)
+    shutil.copyfile(LIB, kit / "launchd-kit/lib.sh")
+    if entry != "standalone":
+        shutil.copytree(SPLIT, kit / "launchd-kit/lib")
+    if entry == "host":
+        (kit / "job-host").mkdir()
+        shutil.copyfile(HOST, kit / "job-host/host.sh")
+    stub = root / "stub-notifier"
+    stub.write_text(STRICT_STUB)
+    env = {
+        "HOME": str(root),
+        "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
+        "TMPDIR": str(root),
+        "ENTRY": str(kit / ("job-host/host.sh" if entry == "host" else "launchd-kit/lib.sh")),
+        "NOTIFY_SCRIPT": str(stub),
+        "STUB_DIR": str(root),
+        "BEHAVIOR": behavior,
+        "HANG_SECS": str(HANG_SECS),
+        "LK_TIMEOUT_KILL_AFTER": "1s",
+        **extra,
+    }
+    if limit is not None:
+        env["LK_NOTIFY_TIMEOUT_SECS"] = limit
+    return subprocess.run(
+        [BASH, "-c", script], input=body, env=env, cwd=str(root), text=True,
+        capture_output=True, timeout=60,
+    )
+
+
+@pytest.mark.parametrize("entry", ["split", "host", "standalone"])
+@pytest.mark.parametrize("behavior", ["hang", "hang-ignoring-term"])
+def test_strict_stops_a_hung_notifier(tmp_path, entry, behavior):
+    proc = run_strict(tmp_path, entry, behavior, "1")
+    assert proc.returncode != 0, "a notifier that ran past the limit was reported as delivered"
+    assert proc.returncode in (124, 137), proc.stderr
+    assert not (tmp_path / "marker").exists()
+    assert not (tmp_path / "survived").exists(), "the notifier outlived the limit"
+    assert "lk_notify_strict: notifier exceeded 1s and was killed" in proc.stderr, (
+        f"the timeout was not logged: {proc.stderr!r}")
+
+
+# 124 and 137 are what a timeout returns, but a notifier may exit with them on
+# its own; well inside the limit they are ordinary failures.
+@pytest.mark.parametrize("entry", ["split", "host", "standalone"])
+@pytest.mark.parametrize("status", [1, 7, 124, 137])
+def test_strict_returns_the_notifier_failure_status(tmp_path, entry, status):
+    proc = run_strict(tmp_path, entry, f"exit-{status}", "30")
+    assert proc.returncode == status, (
+        f"notifier exited {status}, caller saw {proc.returncode}: {proc.stderr}")
+    assert not (tmp_path / "marker").exists()
+    assert "exceeded" not in proc.stderr, "a quick failure was logged as a timeout"
+
+
+@pytest.mark.parametrize("entry", ["split", "host", "standalone"])
+def test_strict_success_returns_zero(tmp_path, entry):
+    proc = run_strict(tmp_path, entry, "succeed", "30")
+    assert proc.returncode == 0, f"a delivered post was reported as failed: {proc.stderr}"
+    assert (tmp_path / "marker").exists()
+    assert proc.stderr == ""
+
+
+@pytest.mark.parametrize("entry", ["split", "host", "standalone"])
+def test_strict_passes_the_body_on_stdin(tmp_path, entry):
+    body = "Body ; $(false) ' quoted\nsecond line"
+    run_strict(tmp_path, entry, "succeed", "30", body=body)
+    assert (tmp_path / "received").read_text() == (
+        f"title=Strict title\ncolor=5763719\n{body}"), "the notifier did not get the body on stdin"
+
+
+# The limit is read as lk_notify reads it: unset and empty both mean 300.
+# Swapping the timeout function records the limit without waiting for it.
+@pytest.mark.parametrize("limit, expected", [(None, "300"), ("", "300"), ("7", "7")])
+def test_strict_reads_the_same_limit_as_lk_notify(tmp_path, limit, expected):
+    script = r'''
+set -uo pipefail
+source "$ENTRY"
+record_limit() { printf '%s\n' "$1" >>"$STUB_DIR/limits"; shift; "$@"; }
+_LK_NOTIFY_TIMEOUT_FN=record_limit
+printf body | lk_notify title
+printf body | lk_notify_strict title
+'''
+    proc = run_strict(tmp_path, "split", "succeed", limit, script=script, TOOL_NAME="fixture")
+    assert proc.returncode == 0, proc.stderr
+    assert (tmp_path / "limits").read_text().splitlines() == [expected, expected], (
+        "lk_notify and lk_notify_strict must run under the same limit")
+
+
 # Telemetry pushes. Any local process can read another process's arguments, so
 # the bearer token must reach curl some other way.
 FAKE_TOKEN = "made-up-token-for-tests"

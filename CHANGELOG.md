@@ -13,6 +13,12 @@
 - A push token that holds a line break is never sent, because it would split
   the header. The run line stays in the spool, the trace is logged as
   `http 000`, and the job's result is unchanged.
+- **Bound `lk_notify_strict`.** It ran the notifier with no time limit, so a
+  stuck notifier held its job, and the job's single-run lock, until someone
+  killed it. It now uses the same limit as `lk_notify`
+  (`LK_NOTIFY_TIMEOUT_SECS`, default 300 seconds). A timeout logs an
+  "exceeded" line and returns non-zero, so a job that writes a marker only
+  after a successful post does not write it.
 
 Jobs that push telemetry should upgrade once this is released. Consider
 replacing a token that was used on a machine with other local users.
