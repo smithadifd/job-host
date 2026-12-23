@@ -31,9 +31,9 @@ again is inert. `tests/test_boundary.py` checks every function and line below.
 | `launchd-kit/lib.sh` | `lk_require_cmd` | 766 | job host | `jh_require_cmd` | Missing-command check and red notification. |
 | `launchd-kit/lib.sh` | `lk_rotate_logs` | 807 | job host | `jh_rotate_logs` | |
 | `launchd-kit/lib/notify.sh` | `lk_notify` | 70 | notify integration | — | Posts through `discord-notify.sh`. |
-| `launchd-kit/lib/notify.sh` | `lk_notify_strict` | 131 | notify integration | — | Propagates delivery failure and timeout. |
-| `launchd-kit/lib/notify.sh` | `lk_enable_crash_alert` | 159 | notify integration | — | Registers the crash handler. |
-| `launchd-kit/lib/notify.sh` | `_lk_crash_alert` | 163 | notify integration | — | |
+| `launchd-kit/lib/notify.sh` | `lk_notify_strict` | 138 | notify integration | — | Propagates delivery failure and timeout. |
+| `launchd-kit/lib/notify.sh` | `lk_enable_crash_alert` | 174 | notify integration | — | Registers the crash handler. |
+| `launchd-kit/lib/notify.sh` | `_lk_crash_alert` | 178 | notify integration | — | |
 | `launchd-kit/lib/chain.sh` | `lk_run_chain` | 118 | fallback chain | — | Pinned fallback-on-hard-failure chain. |
 | `launchd-kit/lib/telemetry.sh` | `_lk_rfc3339` | 44 | Serotine payload | — | Record timestamp. |
 | `launchd-kit/lib/telemetry.sh` | `_lk_rand4` | 52 | Serotine payload | — | Run-id suffix. |

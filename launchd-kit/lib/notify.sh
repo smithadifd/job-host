@@ -126,6 +126,13 @@ lk_notify() {
 # A notifier killed after Discord accepted the post is reported as a failure
 # too: a repeated post is recoverable, a marker for an unsent one is not.
 #
+# The limit must be a whole number of seconds from 0 to 99999999; unset or empty
+# means 300. Anything else (a word, 300s, 1.5, -5) returns 1 with a reason and
+# the notifier is not started. The value is checked BEFORE any arithmetic reads
+# it: bash 3.2 under `set -u` aborts on an arithmetic error in a way that can
+# reach a caller's `... | lk_notify_strict || rc=$?` as 0, a success for a post
+# nobody sent.
+#
 # Do NOT use this in a crash-alert or other must-never-fail path — that contract
 # belongs to lk_notify. This one is deliberately allowed to fail the caller.
 lk_notify_strict() {
@@ -140,6 +147,14 @@ lk_notify_strict() {
     echo "lk_notify_strict: notify script not a readable regular file ($notify) — treating as delivery failure" >&2
     return 1
   fi
+
+  # Eight digits is over three years, and stays inside what every timeout tier
+  # accepts. 10# reads a leading zero as decimal: a bare 08 is an octal error.
+  if [[ ! "$secs" =~ ^0*[0123456789]{1,8}$ ]]; then
+    printf 'lk_notify_strict: LK_NOTIFY_TIMEOUT_SECS must be a whole number of seconds from 0 to 99999999, got %q — post not sent, treating as delivery failure\n' "$secs" >&2
+    return 1
+  fi
+  secs=$((10#$secs))
 
   # Body on stdin, timed from after it is read, and a timeout reported only when
   # the elapsed time corroborates the 124/137: see lk_notify for each reason.

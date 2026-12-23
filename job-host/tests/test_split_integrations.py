@@ -711,6 +711,93 @@ printf body | lk_notify_strict title
         "lk_notify and lk_notify_strict must run under the same limit")
 
 
+# A limit the function cannot use. The call sits last in a pipeline, as real
+# callers write it: there bash 3.2 can turn an arithmetic error under `set -u`
+# into status 0, and the caller writes its marker for a post nobody sent.
+STRICT_PIPED_CALL = r'''
+eval "$SHELL_OPTIONS"
+source "$ENTRY"
+rc=0
+printf body | lk_notify_strict "Strict title" "$LK_COLOR_GREEN" || rc=$?
+if (( rc == 0 )); then : >"$STUB_DIR/marker"; fi
+exit "$rc"
+'''
+UNUSABLE_LIMITS = {
+    "word": "abc", "seconds_suffix": "300s", "minutes_suffix": "5m", "decimal": "1.5",
+    "negative": "-5", "negative_zero": "-0", "plus": "+5", "hex": "0x10",
+    "base": "10#5", "exponent": "1e3", "blank": " ", "leading_space": " 5",
+    "trailing_space": "5 ", "trailing_newline": "5\n", "second_line": "5\nabc",
+    "nine_digits": "100000000", "wraps_64_bits": "18446744073709551617",
+    "variable_name": "HANG_SECS", "command": 'x[$(: >"$STUB_DIR/evaluated")]',
+}
+
+
+def assert_refused_unsent(root: Path, proc):
+    assert proc.returncode != 0, f"an unsent post was reported as delivered: {proc.stderr!r}"
+    assert not (root / "marker").exists()
+    assert not (root / "received").exists(), "the notifier ran with an unusable limit"
+    assert not (root / "evaluated").exists(), "the limit was run as shell code"
+    assert "lk_notify_strict: LK_NOTIFY_TIMEOUT_SECS must be a whole number" in proc.stderr, (
+        f"the refusal was not explained: {proc.stderr!r}")
+
+
+@pytest.mark.parametrize("entry", ["split", "host", "standalone"])
+@pytest.mark.parametrize("limit", UNUSABLE_LIMITS.values(), ids=UNUSABLE_LIMITS)
+def test_strict_unusable_limit_is_a_failure(tmp_path, entry, limit):
+    proc = run_strict(tmp_path, entry, "succeed", limit, script=STRICT_PIPED_CALL,
+                      SHELL_OPTIONS="set -uo pipefail")
+    assert_refused_unsent(tmp_path, proc)
+
+
+@pytest.mark.parametrize("options", [":", "set -u", "set -e", "set -o pipefail",
+                                     "set -euo pipefail"])
+@pytest.mark.parametrize("limit", ["abc", "300s", "-5"])
+def test_strict_unusable_limit_fails_under_any_shell_options(tmp_path, options, limit):
+    proc = run_strict(tmp_path, "split", "succeed", limit, script=STRICT_PIPED_CALL,
+                      SHELL_OPTIONS=options)
+    assert_refused_unsent(tmp_path, proc)
+
+
+# Usable limits, including empty (300) and zero (no limit): the notifier runs and
+# its status comes back, so a failed post is never 0 and a delivered one is.
+@pytest.mark.parametrize("entry", ["split", "host", "standalone"])
+@pytest.mark.parametrize("limit", ["", "0", "00", "08", "30", "99999999"])
+@pytest.mark.parametrize("behavior, status", [("exit-7", 7), ("exit-124", 124), ("succeed", 0)])
+def test_strict_usable_limit_returns_the_notifier_status(tmp_path, entry, limit, behavior, status):
+    proc = run_strict(tmp_path, entry, behavior, limit, script=STRICT_PIPED_CALL,
+                      SHELL_OPTIONS="set -uo pipefail")
+    assert proc.returncode == status, (
+        f"notifier status {status}, caller saw {proc.returncode}: {proc.stderr!r}")
+    assert (tmp_path / "received").exists(), "the notifier never ran"
+    assert (tmp_path / "marker").exists() == (status == 0)
+
+
+# The timeout function gets plain decimal: its last-resort tier compares the
+# limit in shell arithmetic, where 08 is an error and the bound would be lost.
+@pytest.mark.parametrize("limit, expected", [
+    ("08", "8"), ("00", "0"), ("0000000000300", "300"), ("99999999", "99999999")])
+def test_strict_passes_a_decimal_limit(tmp_path, limit, expected):
+    script = r'''
+set -uo pipefail
+source "$ENTRY"
+record_limit() { printf '%s\n' "$1" >>"$STUB_DIR/limits"; shift; "$@"; }
+_LK_NOTIFY_TIMEOUT_FN=record_limit
+printf body | lk_notify_strict title
+'''
+    proc = run_strict(tmp_path, "split", "succeed", limit, script=script)
+    assert proc.returncode == 0, proc.stderr
+    assert (tmp_path / "limits").read_text() == f"{expected}\n"
+
+
+def test_strict_leading_zero_limit_still_stops_and_logs(tmp_path):
+    proc = run_strict(tmp_path, "split", "hang", "08", script=STRICT_PIPED_CALL,
+                      SHELL_OPTIONS="set -uo pipefail", HANG_SECS="20")
+    assert proc.returncode == 124, proc.stderr
+    assert not (tmp_path / "survived").exists(), "the notifier outlived the limit"
+    assert "lk_notify_strict: notifier exceeded 8s and was killed" in proc.stderr, (
+        f"the timeout was not logged: {proc.stderr!r}")
+
+
 # Telemetry pushes. Any local process can read another process's arguments, so
 # the bearer token must reach curl some other way.
 FAKE_TOKEN = "made-up-token-for-tests"

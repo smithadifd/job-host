@@ -18,7 +18,9 @@
   killed it. It now uses the same limit as `lk_notify`
   (`LK_NOTIFY_TIMEOUT_SECS`, default 300 seconds). A timeout logs an
   "exceeded" line and returns non-zero, so a job that writes a marker only
-  after a successful post does not write it.
+  after a successful post does not write it. The limit must be a whole number
+  of seconds: with a value such as `300s`, `lk_notify_strict` returns non-zero,
+  says why and posts nothing.
 
 Jobs that push telemetry should upgrade once this is released. Consider
 replacing a token that was used on a machine with other local users.
