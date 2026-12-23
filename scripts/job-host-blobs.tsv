@@ -14,7 +14,7 @@ job-host/tests/test_boundary.py	9e79ee6046a9d4bbe63c0bd3a49978cc11f7db27
 job-host/tests/test_lock.py	cb50ff51d349f72c32c0a83c9fb96882ef71fd34
 job-host/tests/test_parity.py	93e95cd1f150beae8970046fe45f820e3e26ea6c
 job-host/tests/test_secret_resolution.py	7e99dc529c265a3bf53af861358b1081cb668757
-job-host/tests/test_split_integrations.py	cea53205a331426eee84e646c854d975ec69d042
+job-host/tests/test_split_integrations.py	d4fb8409bd0394e653b0a229f78624908c153d56
 job-host/tests/test_timeout.py	b4dc1ec3e40fa83e88c59c081a35f50d6d425758
 launchd-kit/README.md	75eb4b5f261db2f665f38691569cdd5a8065741d
 launchd-kit/VERSION	0ea3a944b399d25f7e1b8fe684d754eb8da9fe7f

@@ -647,8 +647,12 @@ def run_strict(root: Path, entry: str, behavior: str, limit: str | None,
     }
     if limit is not None:
         env["LK_NOTIFY_TIMEOUT_SECS"] = limit
+    # A file, not `bash -c`: when `set -u` aborts bash 3.2, a script file exits 0
+    # where `-c` exits 127, and real wrappers are files.
+    caller = root / "caller.sh"
+    caller.write_text(script)
     return subprocess.run(
-        [BASH, "-c", script], input=body, env=env, cwd=str(root), text=True,
+        [BASH, str(caller)], input=body, env=env, cwd=str(root), text=True,
         capture_output=True, timeout=60,
     )
 
@@ -733,9 +737,9 @@ UNUSABLE_LIMITS = {
 
 
 def assert_refused_unsent(root: Path, proc):
+    assert not (root / "received").exists(), "the notifier ran with an unusable limit"
     assert proc.returncode != 0, f"an unsent post was reported as delivered: {proc.stderr!r}"
     assert not (root / "marker").exists()
-    assert not (root / "received").exists(), "the notifier ran with an unusable limit"
     assert not (root / "evaluated").exists(), "the limit was run as shell code"
     assert "lk_notify_strict: LK_NOTIFY_TIMEOUT_SECS must be a whole number" in proc.stderr, (
         f"the refusal was not explained: {proc.stderr!r}")
