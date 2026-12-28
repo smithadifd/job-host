@@ -21,21 +21,70 @@ jobs:
       # macOS-only suites, left out of the hosted ubuntu job: test_parity.py requires BSD date;
       # test_timeout.py assumes no timeout binary in /bin and macOS process-group kill behaviour.
       - name: Portable job host suites
-        run: python3 -B -m pytest -q -p no:cacheprovider job-host/tests/test_boundary.py job-host/tests/test_lock.py job-host/tests/test_secret_resolution.py job-host/tests/test_split_integrations.py
+        run: python3 -B scripts/ci/suite_report.py pytest job-host/tests/test_boundary.py job-host/tests/test_lock.py job-host/tests/test_secret_resolution.py job-host/tests/test_split_integrations.py
       - name: Resolver installer
-        run: python3 -B launchd-kit/test-install-op-resolve.py
+        if: ${{ !cancelled() }}
+        run: python3 -B scripts/ci/suite_report.py pytest launchd-kit/test-install-op-resolve.py
       - name: Secret resolver
-        run: python3 -B launchd-kit/test-op-resolve.py
+        if: ${{ !cancelled() }}
+        run: python3 -B scripts/ci/suite_report.py pytest launchd-kit/test-op-resolve.py
       - name: Trace telemetry
-        run: python3 -B launchd-kit/test-serotine-trace.py
+        if: ${{ !cancelled() }}
+        run: python3 -B scripts/ci/suite_report.py pytest launchd-kit/test-serotine-trace.py
       - name: Usage telemetry
-        run: python3 -B launchd-kit/test-serotine-usage.py
+        if: ${{ !cancelled() }}
+        run: python3 -B scripts/ci/suite_report.py pytest launchd-kit/test-serotine-usage.py
       - name: Notifier dry run
-        run: python3 -B -m pytest -q -p no:cacheprovider launchd-kit/test_discord_notify_dry_run.py
+        if: ${{ !cancelled() }}
+        run: python3 -B scripts/ci/suite_report.py pytest launchd-kit/test_discord_notify_dry_run.py
       - name: Notifier shell suite
-        run: bash launchd-kit/test-discord-notify.sh
+        if: ${{ !cancelled() }}
+        run: python3 -B scripts/ci/suite_report.py shell launchd-kit/test-discord-notify.sh
       - name: Publication gate suites
-        run: python3 -B -m pytest -q -p no:cacheprovider tests
+        if: ${{ !cancelled() }}
+        run: python3 -B scripts/ci/suite_report.py pytest tests
+      - name: Installer syntax
+        run: bash -n install.sh
+      - name: Python syntax
+        run: python3 -B -m compileall -q job-host launchd-kit
+  suites-macos:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Test dependencies
+        run: python3 -m pip install pytest==9.1.1 PyYAML==6.0.3
+      - name: Portable job host suites
+        run: python3 -B scripts/ci/suite_report.py pytest job-host/tests/test_boundary.py job-host/tests/test_lock.py job-host/tests/test_secret_resolution.py job-host/tests/test_split_integrations.py
+      - name: macOS job host suites
+        if: ${{ !cancelled() }}
+        run: python3 -B scripts/ci/suite_report.py pytest job-host/tests/test_parity.py job-host/tests/test_timeout.py
+      - name: Resolver installer
+        if: ${{ !cancelled() }}
+        run: python3 -B scripts/ci/suite_report.py pytest launchd-kit/test-install-op-resolve.py
+      - name: Secret resolver
+        if: ${{ !cancelled() }}
+        run: python3 -B scripts/ci/suite_report.py pytest launchd-kit/test-op-resolve.py
+      - name: Trace telemetry
+        if: ${{ !cancelled() }}
+        run: python3 -B scripts/ci/suite_report.py pytest launchd-kit/test-serotine-trace.py
+      - name: Usage telemetry
+        if: ${{ !cancelled() }}
+        run: python3 -B scripts/ci/suite_report.py pytest launchd-kit/test-serotine-usage.py
+      - name: Notifier dry run
+        if: ${{ !cancelled() }}
+        run: python3 -B scripts/ci/suite_report.py pytest launchd-kit/test_discord_notify_dry_run.py
+      - name: Notifier shell suite
+        if: ${{ !cancelled() }}
+        run: python3 -B scripts/ci/suite_report.py shell launchd-kit/test-discord-notify.sh
+      - name: Publication gate suites
+        if: ${{ !cancelled() }}
+        run: python3 -B scripts/ci/suite_report.py pytest tests
       - name: Installer syntax
         run: bash -n install.sh
       - name: Python syntax
